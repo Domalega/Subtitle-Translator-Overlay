@@ -5,6 +5,10 @@
 }(typeof globalThis !== 'undefined' ? globalThis : this, function createTextUtils() {
   function cleanScreenOcrText(text) {
     const cleaned = String(text || '')
+      .replace(/[‘’]/g, "'")
+      // A narrow capital I is often read as a pipe. Require a verb or
+      // contraction so UI separators and stray vertical strokes stay noise.
+      .replace(/(^|\s)\|(?='(?:m|ve|ll|d)\b|\s+(?:am|do|did|can|could|will|would|should|have|had|was|know|think|want|need)(?:n't)?\b)/gi, '$1I')
       .replace(/[|_{}[\]<>~`^]/g, '')
       .replace(/\s+/g, ' ')
       .trim();
@@ -35,7 +39,7 @@
     const words = value.match(/[A-Za-z]+(?:['-][A-Za-z]+)*/g) || [];
     const letters = (value.match(/[A-Za-z]/g) || []).length;
     const symbols = (value.match(/[^A-Za-z0-9\s.,!?;:'"()\-]/g) || []).length;
-    const singleLetters = words.filter(word => word.length === 1).length;
+    const singleLetters = words.filter(word => word.length === 1 && !/^[IaA]$/.test(word)).length;
     const confidenceIsLow = Number.isFinite(confidence) && confidence < 35;
     const hasShortValidPhrase = /^(?:no|go|wait|run|help|yes)[.!?]?$/i.test(value);
     const isValid = (hasShortValidPhrase && !confidenceIsLow) || (

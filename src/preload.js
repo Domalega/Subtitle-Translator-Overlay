@@ -22,24 +22,12 @@ contextBridge.exposeInMainWorld('overlayApi', {
   dictionaryDelete: (id) => ipcRenderer.invoke('dictionary-delete', id),
   getContextSentences: (word, targetLanguage) => ipcRenderer.invoke('get-context-sentences', word, targetLanguage),
   exportDictionary: (entries, format) => ipcRenderer.invoke('export-dictionary', entries, format),
+  setContinuousOcr: running => ipcRenderer.invoke('set-continuous-ocr', running === true),
   captureScreenSubtitleFrame: (captureMode) => ipcRenderer.invoke('capture-screen-subtitle-frame', captureMode === 'manual' ? 'manual' : 'automatic'),
-  recognizeScreenSubtitleFrame: (frame) => {
-    const payload = {
-      id: Number(frame?.id),
-      generation: Number(frame?.generation),
-      areaRevision: Number(frame?.areaRevision),
-      capturedAt: Number(frame?.capturedAt),
-      imageChanged: Boolean(frame?.imageChanged),
-      forced: Boolean(frame?.forced),
-      textLike: Boolean(frame?.textLike),
-      image: frame?.image
-    };
-    if (process.env.OCR_DEBUG === '1') {
-      console.debug('[OCR preload]', { keys: Object.keys(payload), constructor: payload.image?.constructor?.name, byteLength: payload.image?.byteLength, id: payload.id, generation: payload.generation });
-    }
-    return ipcRenderer.invoke('recognize-screen-subtitle-frame', payload);
-  },
-  recordOcrMetrics: (metrics) => ipcRenderer.invoke('ocr-debug-metrics', metrics),
+  recognizeScreenSubtitleFrame: frame => ipcRenderer.invoke('recognize-screen-subtitle-frame', {
+    id: Number(frame?.id), generation: Number(frame?.generation), areaRevision: Number(frame?.areaRevision)
+  }),
+  recordOcrMetrics: metrics => process.env.OCR_DEBUG === '1' ? ipcRenderer.invoke('ocr-debug-metrics', metrics) : Promise.resolve(),
   recordOcrDiagnosticUpdate: (update) => ipcRenderer.invoke('record-ocr-diagnostic-update', update),
   saveOcrDiagnosticSample: () => ipcRenderer.invoke('save-ocr-diagnostic-sample'),
   saveDetectionSample: () => ipcRenderer.invoke('save-detection-sample'),

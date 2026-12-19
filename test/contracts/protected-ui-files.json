@@ -1,9 +1,9 @@
 {
-  "baseline": "translation-language-settings",
+  "baseline": "simplified-settings-and-dictionary",
   "files": {
-    "src/renderer/settings/settings.html": "88612c7148b3b8818936286fd681abf56be69371",
-    "src/renderer/dictionary/dictionary.html": "faf69433b427d2f65d1e6faf363a4cdf3a74769d",
-    "src/renderer/shared/tool-window.css": "c37af9ed243d32e31921a971c440892c91972c01"
+    "src/renderer/settings/settings.html": "69d0cda4b24acec645882732735089d9ed26f001",
+    "src/renderer/dictionary/dictionary.html": "b26b9ca1cac80d8e6935376c77d38cd58850c264",
+    "src/renderer/shared/tool-window.css": "e6a983c9286387142cfda65d2078ab588d5f489f"
   },
   "behaviorTests": "Behavior tests cover translation capture, settings persistence and dictionary interactions. The baseline records the redesigned settings and dictionary layout."
 }

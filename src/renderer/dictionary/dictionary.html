@@ -10,11 +10,11 @@
   <body>
     <main class="toolWindow">
       <header class="toolTitlebar">
-        <div>
-          <strong data-i18n="dictionary">Dictionary</strong>
-          <span data-i18n="your.saved.words.and.translations">Your saved words and translations</span>
-        </div>
-        <button id="closeWindow" class="windowButton" data-i18n="close">Close</button>
+        <strong data-i18n="dictionary">Dictionary</strong>
+        <button id="exportButton" class="textButton" data-i18n-title="export.dictionary" data-i18n-aria-label="export.dictionary">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+        </button>
+        <button id="closeWindow" class="windowClose" data-i18n-title="close" data-i18n-aria-label="close">×</button>
       </header>
 
 <section class="dictionaryToolbar">
@@ -28,13 +28,7 @@
 <option value="alpha-desc" data-i18n="z.a">Z–A</option>
 </select>
 </label>
-<details class="menu">
-<summary data-i18n="more">More</summary>
-<div>
-<button id="studyButton" data-i18n="review.words">Review words</button>
-<button id="exportButton" data-i18n="export.dictionary">Export dictionary</button>
-</div>
-</details>
+<button id="studyButton" class="primary" data-i18n="review.words">Review words</button>
 </section>
       <section id="dictionaryList" class="dictionaryList">
 </section>
@@ -62,7 +56,7 @@
         <div class="modalContent">
           <div class="modalHeader">
             <h2 data-i18n="confirm.deletion">Confirm Deletion</h2>
-            <button id="closeDeleteConfirmModal" class="windowButton" data-i18n="cancel">Cancel</button>
+            <button id="closeDeleteConfirmModal" class="windowClose" data-i18n-aria-label="close" data-i18n-title="close">×</button>
           </div>
           <div class="modalBody">
 <p id="deleteStatus" class="notice" role="alert" hidden="">
@@ -93,7 +87,7 @@
             <div class="studyTranslation" id="studyTranslation">
 </div>
             <div class="studyControls">
-              <button id="showTranslationBtn" data-i18n="show.translation">Show translation</button>
+              <button id="showTranslationBtn" class="primary" data-i18n="show.translation">Show translation</button>
 
 
               <button id="studyNextBtn" class="primary" data-i18n="next">Next</button>

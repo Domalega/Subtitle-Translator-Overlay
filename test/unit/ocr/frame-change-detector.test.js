@@ -17,3 +17,34 @@ test('reset, forced interval, and invalid buffers are safe', () => {
   detector.reset(); assert.equal(detector.inspect(item.data, item.size, 12).changed, true);
   assert.equal(detector.inspect(Buffer.alloc(1), item.size, 13).changed, true);
 });
+
+test('a short caption can appear, change and disappear before the forced refresh', () => {
+  const detector = new FrameChangeDetector();
+  const { data, size } = frame(20, 1500, 200);
+  const inspect = time => detector.inspect(data, size, time);
+  function draw(x, color) {
+    for (let y = 100; y < 124; y++) for (let i = 0; i < 4; i++) {
+      for (let dx = 0; dx < 5; dx++) data.set(color, (y * size.width + x + i * 12 + dx) * 4);
+    }
+  }
+  inspect(0);
+  draw(700, [255, 255, 255, 255]);
+  const appeared = inspect(200);
+  assert.ok(appeared.score < detector.threshold);
+  assert.equal(appeared.imageChanged, true);
+  assert.equal(inspect(400).changed, false);
+  draw(700, [20, 20, 20, 255]);
+  draw(760, [10, 205, 255, 255]);
+  assert.equal(inspect(600).imageChanged, true);
+  draw(760, [20, 20, 20, 255]);
+  assert.equal(inspect(800).imageChanged, true);
+});
+
+test('isolated specks and a uniform fade across the brightness threshold stay quiet', () => {
+  const detector = new FrameChangeDetector();
+  const a = frame(204, 500, 140), b = frame(207, 500, 140);
+  detector.inspect(a.data, a.size, 0);
+  assert.equal(detector.inspect(b.data, b.size, 200).changed, false);
+  b.data.fill(0, 0, 32);
+  assert.equal(detector.inspect(b.data, b.size, 400).changed, false);
+});

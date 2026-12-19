@@ -4,7 +4,9 @@ The interface supports English (default), Russian, Simplified Chinese, Hindi and
 
 ## Interaction model
 
-The main window offers continuous subtitle translation and a one-shot area capture. There are no Focus mode or Game mode switches.
+The title bar shows the language pair, a menu for occasional tasks, settings and window controls. The first screen illustrates where to drag the subtitle rectangle. Its primary button selects the area. Once an area exists, Start, Stop and Resume share the leftmost position in the bottom bar. Change area stays beside them and Translate once stays on the right. Only the result scrolls when a translation is long.
+
+The original is collapsed by default. Copy and Edit appear alongside the result. While editing, the original occupies the reading area and only Translate changes and Cancel editing remain in the action bar. A live or paused label describes the session independently of the developer diagnostics.
 
 | Action | Behavior |
 | --- | --- |
@@ -48,9 +50,9 @@ To add a language, extend the catalogs, language registry and settings validatio
 
 ## Settings and dictionary
 
-Settings sections remain accessible from a persistent navigation row. Slider movement previews locally and saves on completion. Failed writes restore persisted values and show a persistent error. Shortcut capture checks registration before changing the active value. Reset waits for pending saves, registers the default shortcut and writes one settings transaction; write failure restores the former shortcut. Reset retains the dictionary and selected subtitle area.
+Settings use a persistent tab row with the selected tab underlined. Labels sit beside controls and stack above them in narrow windows. Slider movement previews locally and saves on completion. Failed writes restore persisted values and show a persistent error. Shortcut capture checks registration before changing the active value. Reset waits for pending saves, registers the default shortcut and writes one settings transaction. Write failure restores the former shortcut. Reset retains the dictionary and selected subtitle area.
 
-The dictionary uses fixed pages of 20 entries with scrollable variable-height rows. Review is a single pass with reveal, next, progress and completion; it makes no spaced-repetition claims. Export errors stay inside the export dialog. Dialogs isolate the background, trap Tab, dismiss with Escape and restore focus.
+The dictionary puts Review next to search and sort, with Export in the title bar. It uses fixed pages of 20 entries with scrollable variable-height rows. Review is a single pass with reveal, next, progress and completion. Export errors stay inside the export dialog. Dialogs isolate the background, trap Tab, dismiss with Escape and restore focus.
 
 ## Verification
 

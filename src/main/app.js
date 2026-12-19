@@ -3,8 +3,8 @@ const fs = require('node:fs/promises');
 const fsSync = require('node:fs');
 const path = require('node:path');
 const { createWorker } = require('tesseract.js');
-const { PNG } = require('pngjs');
-const { prepareSubtitleImage } = require('./services/subtitle-image-preprocessor');
+const { RegionCapture } = require('./services/region-capture');
+const { prepareSubtitleFrame } = require('./services/subtitle-image-preprocessor');
 const { JsonFileStore } = require('./services/json-file-store');
 const { requestJson } = require('./services/request-json');
 const { cleanScreenOcrText } = require('../shared/ocr/text-utils');
@@ -24,6 +24,9 @@ const { DEFAULT_UI_SETTINGS, normalizeUiSettings } = require('../shared/settings
 const { calculateNearSourceBounds } = require('../shared/output/near-source-position');
 
 const UI_SMOKE = process.env.UI_SMOKE === '1';
+const regionCapture = process.platform === 'win32' && process.env.OCR_CAPTURE !== 'electron'
+  ? new RegionCapture(path.join(app.isPackaged ? process.resourcesPath : path.resolve(__dirname, '../../out'), 'RegionCapture.exe'))
+  : null;
 if (UI_SMOKE) app.setPath('userData', process.env.UI_SMOKE_USER_DATA || path.join(require('node:os').tmpdir(), `subtitle-overlay-ui-smoke-${process.pid}`));
 if (UI_SMOKE) {
   process.on('uncaughtException', (error) => {
@@ -83,7 +86,7 @@ const subtitleTrackingMetrics = { globalSearches: 0, totalSearchMs: 0, reacquire
 function createAppOcrWorker(language, oem, options) {
   return createWorker(language, oem, {
     ...options, gzip: false, cacheMethod: 'none',
-    langPath: app.isPackaged ? process.resourcesPath : path.join(__dirname, '..', '..', '..', 'resources', 'ocr'),
+    langPath: app.isPackaged ? process.resourcesPath : path.join(__dirname, '..', '..', 'resources', 'ocr'),
     ...(app.isPackaged ? { workerPath: path.join(process.resourcesPath, 'app.asar.unpacked', 'node_modules', 'tesseract.js', 'src', 'worker-script', 'node', 'index.js') } : {})
   });
 }
@@ -121,7 +124,9 @@ function trackingDetails() {
   };
 }
 
-function sendTrackingStatus(stage) { sendDeveloperStatus(stage, trackingDetails()); }
+function sendTrackingStatus(stage) {
+  if (settingsWindow && developerMode) sendDeveloperStatus(stage, trackingDetails());
+}
 
 function developerZoneColor(theme) {
   return theme === 'light' ? '#2859bd' : '#9bb9ff';
@@ -132,8 +137,9 @@ function excludeWindowFromScreenCapture(window) {
   try { window.setContentProtection(true); } catch (_) {}
 }
 
+let developerMode = false;
 function sendDeveloperStatus(stage, details = {}) {
-  if (loadUiSettings().developerMode === true) settingsWindow?.webContents.send('developer-status', { stage, ...details });
+  if (developerMode) settingsWindow?.webContents.send('developer-status', { stage, ...details });
 }
 
 function updateDeveloperZone({ window, setWindow, getWindow, boundsDip, type, settings }) {
@@ -167,6 +173,7 @@ function updateDeveloperZone({ window, setWindow, getWindow, boundsDip, type, se
 }
 
 function updateDeveloperOcrZone(settings = loadUiSettings()) {
+  developerMode = settings.developerMode === true;
   if (!mainWindow || mainWindow.isDestroyed()) return;
   updateDeveloperZone({ window: developerManualOcrZoneWindow, setWindow: (value) => { developerManualOcrZoneWindow = value; }, getWindow: () => developerManualOcrZoneWindow, boundsDip: manualOcrAnchorBoundsDip, type: 'manual', settings });
   updateDeveloperZone({ window: developerAutomaticOcrZoneWindow, setWindow: (value) => { developerAutomaticOcrZoneWindow = value; }, getWindow: () => developerAutomaticOcrZoneWindow, boundsDip: automaticOcrAnchorBoundsDip, type: 'automatic', settings });
@@ -252,11 +259,15 @@ function stopAutomaticTracking() {
   sendTrackingStatus('Auto tracking stopped');
 }
 
-function adaptAutomaticArea(source, display, imageSize, capturedAt) {
-  if (!automaticOcrArea) return null;
+function automaticGuardBounds(imageSize, padding = 0) {
   const guard = Math.max(16, Math.round(imageSize.height * 0.02));
-  const guardBounds = clampCaptureArea({ ...automaticOcrArea, y: automaticOcrArea.y - guard, height: automaticOcrArea.height + guard * 2 }, imageSize);
-  const guardCrop = source.thumbnail.crop(guardBounds);
+  const bounds = clampCaptureArea({ ...automaticOcrArea, y: automaticOcrArea.y - guard, height: automaticOcrArea.height + guard * 2 }, imageSize);
+  return clampCaptureArea({ ...bounds, y: bounds.y - padding, height: bounds.height + 2 * padding }, imageSize);
+}
+
+function adaptAutomaticArea(source, display, imageSize, capturedAt) {
+  const guardBounds = automaticGuardBounds(imageSize);
+  const guardCrop = source.crop(guardBounds);
   const result = adaptSubtitleArea({
     area: automaticOcrArea,
     screen: imageSize,
@@ -288,7 +299,7 @@ const screenOcrWorker = new OcrWorkerService({
   logger: (message) => {
     const request = message.request;
     if (message.status === 'recognizing text' && request) {
-      mainWindow?.webContents.send('ocr-progress', { type: 'progress', requestId: request.requestId, generation: request.generation, progress: Math.round(message.progress * 100) });
+      if (request.progress) mainWindow?.webContents.send('ocr-progress', { type: 'progress', requestId: request.requestId, generation: request.generation, progress: Math.round(message.progress * 100) });
       if (process.env.OCR_DEBUG === '1') console.debug('[OCR] progress', { requestId: request.requestId, generation: request.generation, progress: Math.round(message.progress * 100) });
     }
     if (message.status === 'worker-ready') ocrMetrics.record(message);
@@ -297,17 +308,20 @@ const screenOcrWorker = new OcrWorkerService({
 const frameChangeDetector = new FrameChangeDetector();
 let screenFrameId = 0;
 const ocrDiagnosticSamples = new OcrDiagnosticSampleService({ getUserDataPath: () => app.getPath('userData'), getAppVersion: () => app.getVersion() });
-const pendingDiagnosticFrames = new Map();
+const pendingFrames = new Map();
+let lastRecognition = null;
 
-function rememberDiagnosticFrame(frameId, sourceImage, captureMode, display) {
-  pendingDiagnosticFrames.set(frameId, {
-    sourceImage: Buffer.from(sourceImage),
+function rememberFrame(frameId, crop, data, captureMode, display) {
+  pendingFrames.set(frameId, {
+    crop, data, revision: automaticAreaRevision,
     captureMode,
     ocrArea: ocrArea ? { ...ocrArea } : null,
-    tracking: { state: subtitleAreaTracker.state, ...trackingDetails() },
+    tracking: { state: subtitleAreaTracker.state, reacquireCount: subtitleTrackingMetrics.reacquireCount,
+      areaSource: activeAreaSource(), lineCountEstimate: automaticAreaAdaptation.lineCountEstimate,
+      areaAdapted: automaticAreaAdaptation.areaAdapted, adaptationReason: automaticAreaAdaptation.adaptationReason },
     screen: { width: display.size.width, height: display.size.height, scaleFactor: display.scaleFactor || 1 }
   });
-  while (pendingDiagnosticFrames.size > 2) pendingDiagnosticFrames.delete(pendingDiagnosticFrames.keys().next().value);
+  while (pendingFrames.size > 2) pendingFrames.delete(pendingFrames.keys().next().value);
 }
 
 function dictionaryFilePath() {
@@ -349,19 +363,32 @@ function clampArea(area, imageSize) {
   return { x, y, width, height };
 }
 
-function subtitleMaskToPng(image) {
-  return prepareSubtitleImage({ ...image.getSize(), data: image.toBitmap(), pixelOrder: 'bgra' });
+function physicalSize(display) {
+  const scale = display.scaleFactor || 1;
+  return { width: Math.round(display.size.width * scale), height: Math.round(display.size.height * scale) };
 }
 
-function hasTextLikePixels(image) {
-  const bitmap = image.toBitmap();
-  let count = 0;
-  for (let index = 0; index < bitmap.length; index += 16) {
-    const maximum = Math.max(bitmap[index], bitmap[index + 1], bitmap[index + 2]);
-    const minimum = Math.min(bitmap[index], bitmap[index + 1], bitmap[index + 2]);
-    if (maximum > 175 && maximum - minimum < 110 && ++count >= 12) return true;
+async function captureScreen(display, region, strictDisplay = false) {
+  const size = physicalSize(display);
+  if (regionCapture && region && display.id === screen.getPrimaryDisplay().id) {
+    const data = await regionCapture.read(region, size);
+    if (data) {
+      // Automatic tracking may inspect a guard band and then select a subregion.
+      // Manual selections use the original bytes with no NativeImage round trip.
+      const { x, y, width, height } = region;
+      return { size, backend: 'region', crop(bounds) {
+        const top = bounds.y - y;
+        if (bounds.x !== x || bounds.width !== width || top < 0 || top + bounds.height > height) return null;
+        const pixels = data.subarray(top * width * 4, (top + bounds.height) * width * 4);
+        const dimensions = { width, height: bounds.height };
+        return { getSize: () => dimensions, toBitmap: () => pixels,
+          toPNG: () => nativeImage.createFromBitmap(pixels, dimensions).toPNG() };
+      } };
+    }
   }
-  return false;
+  const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: size });
+  const source = sources.find(entry => entry.display_id === String(display.id)) || (!strictDisplay && sources[0]);
+  return source ? { size: source.thumbnail.getSize(), backend: 'electron', crop: bounds => source.thumbnail.crop(bounds) } : null;
 }
 
 function createSelectionWindow() {
@@ -565,18 +592,13 @@ async function runCaptureTranslate(area) {
 
   try {
     const display = screen.getPrimaryDisplay();
-    const scale = display.scaleFactor || 1;
-    const sources = await desktopCapturer.getSources({
-      types: ['screen'],
-      thumbnailSize: { width: Math.round(display.size.width * scale), height: Math.round(display.size.height * scale) }
-    });
-    const source = sources.find(entry => entry.display_id === String(display.id));
+    const region = calculateCropBounds({ imageSize: physicalSize(display), displaySize: display.size, ocrArea: area });
+    const source = await captureScreen(display, region, true);
     if (!source) throw new Error('Screen capture is unavailable');
     if (requestId !== gameRequestId || !gameModeEnabled) return false;
 
-    const image = source.thumbnail;
-    const cropArea = calculateCropBounds({ imageSize: image.getSize(), displaySize: display.size, ocrArea: area });
-    const crop = image.crop(cropArea);
+    const cropArea = calculateCropBounds({ imageSize: source.size, displaySize: display.size, ocrArea: area });
+    const crop = source.crop(cropArea);
     const pngBuffer = crop.toPNG();
 
     const result = await gameOcrWorker.recognize(pngBuffer, { requestId });
@@ -688,6 +710,7 @@ function createWindow() {
     }, 250);
   });
   mainWindow.on('closed', () => {
+    regionCapture?.close();
     clearTimeout(sizeSaveTimer);
     subtitleDetectionRequestId += 1;
     gameRequestId += 1;
@@ -798,6 +821,11 @@ if (!singleInstanceLock) {
   });
 
 app.whenReady().then(() => {
+    if (process.platform === 'win32' && !UI_SMOKE) {
+      const os = require('node:os');
+      try { os.setPriority(0, os.constants.priority.PRIORITY_BELOW_NORMAL); }
+      catch (error) { if (process.env.OCR_DEBUG === '1') console.debug('[OCR] priority unchanged', error.message); }
+    }
     createWindow();
     const invalidateAutomaticArea = () => {
       const hadAutomatic = Boolean(automaticOcrArea);
@@ -946,6 +974,7 @@ handleIpc('get-ui-settings', () => loadUiSettings());
 
 handleIpc('reload-ui-settings', () => {
   const settings = loadUiSettings();
+  developerMode = settings.developerMode === true;
   mainWindow?.webContents.send('apply-ui-settings', settings);
   settingsWindow?.webContents.send('apply-ui-settings', settings);
   dictionaryWindow?.webContents.send('apply-ui-settings', settings);
@@ -1122,6 +1151,23 @@ handleIpc('export-dictionary', async (_event, entries, format) => {
   return true;
 });
 
+let continuousOcr = false;
+handleIpc('set-continuous-ocr', (_event, running) => {
+  if (continuousOcr === running) return;
+  continuousOcr = running === true;
+  frameChangeDetector.reset();
+  if (continuousOcr) {
+    scheduleTrackedSearch();
+  } else {
+    clearTimeout(subtitleDetectionRetryTimer);
+    subtitleDetectionRetryTimer = null;
+    if (subtitleAreaTracker.state === STATES.LOST) subtitleDetectionRequestId++;
+    pendingFrames.clear();
+    automaticAreaRevision++;
+    lastRecognition = null;
+  }
+});
+
 handleIpc('capture-screen-subtitle-frame', async (_event, captureMode) => {
   const active = getActiveOcrArea();
   if (!active) return null;
@@ -1131,113 +1177,100 @@ handleIpc('capture-screen-subtitle-frame', async (_event, captureMode) => {
   subtitleTrackingMetrics.captureCount += 1;
   const display = automaticDisplayId ? screen.getAllDisplays().find((entry) => entry.id === automaticDisplayId) : screen.getDisplayMatching(activeOcrAnchorBoundsDip() || screen.getPrimaryDisplay().bounds);
   if (!display) return null;
-  const scale = display.scaleFactor || 1;
-  const sources = await desktopCapturer.getSources({
-    types: ['screen'],
-    thumbnailSize: { width: Math.round(display.size.width * scale), height: Math.round(display.size.height * scale) }
-  });
-  if (revision !== automaticAreaRevision || capturedArea !== activeOcrArea()) return null;
+  const size = physicalSize(display);
+  // Allow the adapter's extra 7/8 pixels around a newly discovered line.
+  const region = automaticOcrArea
+    ? (automaticCaptureSize?.width === size.width && automaticCaptureSize.height === size.height ? automaticGuardBounds(size, 8) : null)
+    : calculateCropBounds({ imageSize: size, displaySize: size, ocrArea: capturedArea });
+  const source = await captureScreen(display, region);
+  if (!source || revision !== automaticAreaRevision || capturedArea !== activeOcrArea()) return null;
   const captureMs = performance.now() - capturedAt;
-  const source = sources.find((entry) => entry.display_id === String(display.id)) || sources[0];
-  if (!source) return null;
-  const imageSize = source.thumbnail.getSize();
+  const imageSize = source.size;
   const cropStartedAt = performance.now();
   if (automaticOcrArea) adaptAutomaticArea(source, display, imageSize, capturedAt);
   const currentActive = getActiveOcrArea();
   if (!currentActive) return null;
-  const cropBounds = automaticOcrArea ? clampCaptureArea(currentActive.area, imageSize) : calculateCropBounds({ imageSize, displaySize: { width: display.size.width * scale, height: display.size.height * scale }, ocrArea: currentActive.area });
-  const crop = source.thumbnail.crop(cropBounds);
+  const cropBounds = automaticOcrArea ? clampCaptureArea(currentActive.area, imageSize) : calculateCropBounds({ imageSize, displaySize: size, ocrArea: currentActive.area });
+  const crop = source.crop(cropBounds);
+  if (!crop) return null;
+  const data = crop.toBitmap();
   const cropMs = performance.now() - cropStartedAt;
   const fingerprintStartedAt = performance.now();
-  const change = frameChangeDetector.inspect(crop.toBitmap(), crop.getSize(), capturedAt);
+  const change = frameChangeDetector.inspect(data, crop.getSize(), capturedAt);
   const frameFingerprintMs = performance.now() - fingerprintStartedAt;
   if (!change.changed && captureMode !== 'manual') {
     sendTrackingStatus('Capture: frame unchanged');
     if (process.env.OCR_DEBUG === '1') console.debug('[OCR] frame skipped', { reason: 'unchanged' });
     return null;
   }
-  const sourcePng = crop.toPNG();
-  const png = subtitleMaskToPng(crop);
   const frameId = ++screenFrameId;
-  rememberDiagnosticFrame(frameId, sourcePng, activeAreaSource() || (captureMode === 'manual' ? 'manual' : 'automatic'), display);
+  rememberFrame(frameId, crop, data, captureMode, display);
   const frame = {
     id: frameId,
     areaRevision: automaticAreaRevision,
     capturedAt,
-    image: png.buffer.slice(png.byteOffset, png.byteOffset + png.byteLength),
     imageChanged: change.imageChanged,
-    forced: change.forced || captureMode === 'manual',
-    textLike: hasTextLikePixels(crop)
+    forced: change.forced || captureMode === 'manual'
   };
   sendTrackingStatus(change.imageChanged ? 'Capture: frame changed' : 'OCR: forced check');
   if (process.env.OCR_DEBUG === '1') {
-    console.debug('[OCR] frame changed', { id: frame.id, imageBytes: frame.image.byteLength });
+    console.debug('[OCR] frame changed', { id: frame.id, backend: source.backend, imageBytes: data.length });
   }
-  ocrMetrics.record({ frameId: frame.id, captureMs, cropMs, frameFingerprintMs });
+  ocrMetrics.record({ frameId: frame.id, backend: source.backend, captureMs, cropMs, frameFingerprintMs });
   return frame;
 });
 
-function normalizeImageBuffer(value) {
-  if (Buffer.isBuffer(value)) return value;
-  if (value instanceof Uint8Array) return Buffer.from(value.buffer, value.byteOffset, value.byteLength);
-  if (value instanceof ArrayBuffer) return Buffer.from(value);
-  if (value && Array.isArray(value.data)) return Buffer.from(value.data);
-  return null;
-}
-
 handleIpc('recognize-screen-subtitle-frame', async (_event, frame) => {
-  if (process.env.OCR_DEBUG === '1') {
-    const value = frame?.image;
-    console.debug('[OCR handler]', {
-      keys: frame && typeof frame === 'object' ? Object.keys(frame) : [],
-      type: typeof frame,
-      imageType: typeof value,
-      constructor: value?.constructor?.name,
-      isBuffer: Buffer.isBuffer(value),
-      isUint8Array: value instanceof Uint8Array,
-      isArrayBuffer: value instanceof ArrayBuffer,
-      byteLength: value?.byteLength,
-      id: frame?.id,
-      generation: frame?.generation,
-      imageChanged: frame?.imageChanged,
-      forced: frame?.forced
-    });
-  }
-  const image = normalizeImageBuffer(frame?.image);
-  if (!image?.length || !Number.isFinite(frame?.id) || !Number.isFinite(frame?.generation)) throw new Error('Invalid OCR frame');
+  if (!Number.isFinite(frame?.id) || !Number.isFinite(frame?.generation)) throw new Error('Invalid OCR frame');
+  const pending = pendingFrames.get(frame.id);
+  pendingFrames.delete(frame.id);
   const revision = automaticAreaRevision;
-  if (Number.isFinite(frame.areaRevision) && frame.areaRevision !== revision) return { text: '', stale: true };
-  if (process.env.OCR_DEBUG === '1') {
-    console.debug('[OCR worker input]', { isBuffer: Buffer.isBuffer(image), constructor: image.constructor.name, byteLength: image.byteLength, id: frame.id, generation: frame.generation });
-  }
+  if (!pending || pending.revision !== revision || frame.areaRevision !== revision) return { text: '', stale: true };
+
+  // Only process a crop when it actually wins the renderer's latest-frame queue.
+  const prepareStartedAt = performance.now();
+  const manual = pending.captureMode === 'manual';
+  const previous = !manual && lastRecognition?.revision === revision ? lastRecognition : null;
+  const { width, height } = pending.crop.getSize();
+  const identical = previous?.width === width && previous.height === height && previous.data.equals(pending.data);
+  const prepared = identical ? previous.prepared : prepareSubtitleFrame({ width, height, data: pending.data });
+  const { image } = prepared;
+  // A changing background can still yield exactly the same glyphs. Replay the
+  // result through stabilization so empty-frame confirmation and retries work.
+  const reused = Boolean(previous && (identical || previous.prepared.image.equals(image)));
+  const skipWorker = reused || (!manual && prepared.empty);
   const startedAt = performance.now();
-  const request = { requestId: frame.id, generation: frame.generation };
-  subtitleTrackingMetrics.ocrRequestCount += 1;
-  subtitleTrackingMetrics.recentOcrRequests.push(startedAt);
+  const prepareMs = startedAt - prepareStartedAt;
+  const request = { requestId: frame.id, generation: frame.generation, progress: !skipWorker && (manual || developerMode) };
+  if (!skipWorker) {
+    subtitleTrackingMetrics.ocrRequestCount += 1;
+    subtitleTrackingMetrics.recentOcrRequests.push(startedAt);
+  }
   subtitleTrackingMetrics.recentOcrRequests = subtitleTrackingMetrics.recentOcrRequests.filter((time) => startedAt - time < 60000);
-  mainWindow?.webContents.send('ocr-progress', { type: 'started', ...request });
-  sendDeveloperStatus('OCR: frame queued', request);
+  if (request.progress) mainWindow?.webContents.send('ocr-progress', { type: 'started', ...request });
+  sendDeveloperStatus(skipWorker ? 'OCR: identical or blank mask' : 'OCR: frame queued', request);
   if (process.env.OCR_DEBUG === '1') console.debug('[OCR] started', request);
   try {
-    const result = await screenOcrWorker.recognize(image, request);
-    if (revision !== automaticAreaRevision) return { text: '', stale: true };
-    const text = cleanOcrText(result.data.text);
-    const confidence = Number.isFinite(result.data.confidence) ? result.data.confidence : null;
-    const ocrMs = performance.now() - startedAt;
-    const diagnosticFrame = pendingDiagnosticFrames.get(frame.id);
-    pendingDiagnosticFrames.delete(frame.id);
-    if (diagnosticFrame) {
-      ocrDiagnosticSamples.recordCompletedCycle({
-        frameId: frame.id,
-        sourceImage: diagnosticFrame.sourceImage,
-        ocrInputImage: image,
-        captureMode: diagnosticFrame.captureMode,
-        ocrArea: diagnosticFrame.ocrArea,
-        screen: diagnosticFrame.screen,
-        tracking: diagnosticFrame.tracking,
-        ocr: { text, confidence, durationMs: ocrMs }
-      });
+    let text = reused ? previous.text : '';
+    let confidence = reused ? previous.confidence : null;
+    if (!skipWorker) {
+      const result = await screenOcrWorker.recognize(image, request);
+      text = cleanOcrText(result.data.text);
+      confidence = Number.isFinite(result.data.confidence) ? result.data.confidence : null;
     }
+    if (revision !== automaticAreaRevision) return { text: '', stale: true };
+    lastRecognition = { revision, width, height, data: pending.data, prepared, text, confidence };
+    const ocrMs = performance.now() - startedAt;
+    ocrDiagnosticSamples.recordCompletedCycle({
+      frameId: frame.id,
+      sourceImage: () => pending.crop.toPNG(),
+      ocrInputImage: image,
+      captureMode: pending.tracking.areaSource,
+      ocrArea: pending.ocrArea,
+      screen: pending.screen,
+      tracking: pending.tracking,
+      ocr: { text, confidence, durationMs: ocrMs }
+    });
     if (automaticOcrArea) {
       const event = /[a-zA-Z]{2}/.test(text) ? 'textDetected' : 'emptyFrame';
       subtitleTrackingMetrics.automaticEmptyFrames = event === 'emptyFrame' ? subtitleTrackingMetrics.automaticEmptyFrames + 1 : 0;
@@ -1252,13 +1285,13 @@ handleIpc('recognize-screen-subtitle-frame', async (_event, frame) => {
     }
     if (process.env.OCR_DEBUG === '1') console.debug('[OCR] completed', { ...request, textLength: text.length, confidence });
     sendTrackingStatus('OCR: accepted');
-    return { text, confidence, metrics: { ...frame.metrics, workerInitMs: screenOcrWorker.workerInitMs, ocrMs } };
+    return { text, confidence, metrics: { prepareMs, skipWorker, workerInitMs: screenOcrWorker.workerInitMs, ocrMs } };
   } catch (error) {
     sendDeveloperStatus(error?.code === 'OCR_TIMEOUT' ? 'OCR worker: timeout, restarting' : 'OCR: rejected', request);
     if (process.env.OCR_DEBUG === '1') console.debug(error?.code === 'OCR_TIMEOUT' ? '[OCR] timeout' : '[OCR] failed', { ...request, message: error.message });
     throw error;
   } finally {
-    mainWindow?.webContents.send('ocr-progress', { type: 'reset', ...request });
+    if (request.progress) mainWindow?.webContents.send('ocr-progress', { type: 'reset', ...request });
   }
 });
 
@@ -1283,8 +1316,8 @@ handleIpc('save-detection-sample', async () => {
   const folder = path.join(ocrDiagnosticSamples.diagnosticsPath(), name);
   try {
     await fs.mkdir(folder, { recursive: true });
-    await fs.writeFile(path.join(folder, 'detection-source.png'), sample.sourceImage);
-    if (sample.candidateImage) await fs.writeFile(path.join(folder, 'detection-candidate.png'), sample.candidateImage);
+    await fs.writeFile(path.join(folder, 'detection-source.png'), sample.sourceImage());
+    if (sample.candidateImage) await fs.writeFile(path.join(folder, 'detection-candidate.png'), sample.candidateImage());
     await fs.writeFile(path.join(folder, 'detection-metadata.json'), JSON.stringify(sample.status, null, 2), 'utf8');
     return { ok: true };
   } catch (_) { return { ok: false, error: 'SAVE_FAILED' }; }
@@ -1359,7 +1392,7 @@ async function findSubtitleArea({ tracking = false } = {}) {
     if (requestId !== subtitleDetectionRequestId) return { ok: false, error: 'STALE_DETECTION' };
     const detectorCandidate = result.bestCandidate && detectorSize.width ? { x: Math.round(result.bestCandidate.x * detectorSize.width / imageSize.width), y: Math.round(result.bestCandidate.y * detectorSize.height / imageSize.height), width: Math.round(result.bestCandidate.width * detectorSize.width / imageSize.width), height: Math.round(result.bestCandidate.height * detectorSize.height / imageSize.height) } : null;
     lastDetectionSample = {
-      sourceImage: source.thumbnail.toPNG(), candidateImage: candidateBeforeValidation && validation.valid ? source.thumbnail.crop(candidateBeforeValidation).toPNG() : null,
+      sourceImage: () => source.thumbnail.toPNG(), candidateImage: candidateBeforeValidation && validation.valid ? () => source.thumbnail.crop(candidateBeforeValidation).toPNG() : null,
       status: { displayId: display.id, displayDipBounds: display.bounds, scaleFactor: scale, captureImage: imageSize, detectorImage: detectorSize, detectorArea: detectorCandidate, captureArea: candidateBeforeValidation, displayDipArea: candidateDip, activeOcrCaptureArea: getActiveOcrArea()?.area || null, activeOcrDisplayDipArea: getActiveOcrArea()?.anchorBoundsDip || null, validation, coordinateRoundTrip: roundTrip, secondFrameConfirmed: confirmedBySecondFrame, accepted: Boolean(result.found && validation.valid && roundTrip.valid), detectorLevel: result.metrics.fallbackUsed ? 1024 : 640 }
     };
     if (!result.found || !validation.valid || !roundTrip.valid) {
@@ -1420,7 +1453,7 @@ function acceptTrackedCandidate(candidate, captureSize, display) {
 }
 
 function scheduleTrackedSearch() {
-  if (subtitleDetectionBusy || subtitleDetectionRetryTimer || subtitleAreaTracker.state !== STATES.LOST) return;
+  if (!continuousOcr || subtitleDetectionBusy || subtitleDetectionRetryTimer || subtitleAreaTracker.state !== STATES.LOST) return;
   subtitleDetectionRetryTimer = setTimeout(async () => {
     subtitleDetectionRetryTimer = null;
     if (subtitleAreaTracker.state === STATES.LOST) await findSubtitleArea({ tracking: true });

@@ -1,4 +1,36 @@
 'use strict';
+const { subtitlePixel } = require('./subtitle-pixel');
+
+// A short line can change far less than 8% of the crop's average luminance.
+// Compare a bounded sample of likely strokes, ignoring isolated flicker.
+function sampleStrokes(buffer, width, height) {
+  const step = Math.max(4, Math.ceil(Math.sqrt(width * height / 20000)));
+  const pixels = new Uint8Array(Math.ceil(width / step) * Math.ceil(height / step));
+  let count = 0, index = 0;
+  for (let y = 0; y < height; y += step) {
+    for (let x = 0; x < width; x += step) {
+      const offset = (y * width + x) * 4;
+      // Only count high-contrast strokes. A uniform fade crossing the colour
+      // threshold should not trigger another read of the entire rectangle.
+      const green = buffer[offset + 1];
+      const contrast = x >= step && green - buffer[offset - step * 4 + 1] >= 40;
+      const level = contrast && buffer[offset + 3] && subtitlePixel(buffer[offset + 2], green, buffer[offset]);
+      pixels[index++] = level;
+      if (level) count++;
+    }
+  }
+  return { pixels, count };
+}
+
+function strokesChanged(a, b) {
+  const required = Math.max(10, Math.ceil(Math.max(a.count, b.count) * 0.1));
+  if (Math.abs(a.count - b.count) >= required) return true;
+  let changes = 0;
+  for (let i = 0; i < a.pixels.length; i++) {
+    if (a.pixels[i] !== b.pixels[i] && ++changes >= required) return true;
+  }
+  return false;
+}
 
 class FrameChangeDetector {
   constructor({ width = 24, height = 12, threshold = 0.08, forcedIntervalMs = 1000, now = () => performance.now() } = {}) {
@@ -28,7 +60,7 @@ class FrameChangeDetector {
         values[y * this.width + x] = Math.round((buffer[offset + 2] * 0.299) + (buffer[offset + 1] * 0.587) + (buffer[offset] * 0.114));
       }
     }
-    return { width: sourceWidth, height: sourceHeight, values };
+    return { width: sourceWidth, height: sourceHeight, values, strokes: sampleStrokes(buffer, sourceWidth, sourceHeight) };
   }
 
   inspect(buffer, imageSize, timestamp = this.now()) {
@@ -42,7 +74,8 @@ class FrameChangeDetector {
       score = difference / (fingerprint.values.length * 255);
     }
     const forced = timestamp - this.lastOcrAt >= this.forcedIntervalMs;
-    const imageChanged = !this.previous || sizeChanged || score >= this.threshold;
+    const imageChanged = !this.previous || sizeChanged || score >= this.threshold
+      || strokesChanged(fingerprint.strokes, this.previous.strokes);
     const changed = imageChanged || forced;
     this.previous = fingerprint;
     if (changed) this.lastOcrAt = timestamp;

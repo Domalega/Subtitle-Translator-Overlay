@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   normalizeOcrText,
+  cleanScreenOcrText,
   isSimilarText,
   isLikelySubtitle,
   isGrowingSubtitle,
@@ -49,8 +50,22 @@ test('evaluateOcrResult rejects isolated Latin OCR glyph artifacts', () => {
   assert.equal(evaluateOcrResult({ text: 'A A H', confidence: 90 }).accepted, false);
 });
 
+test('a standalone pipe is an I only with supporting English context', () => {
+  assert.equal(cleanScreenOcrText("Well | don’t know about that."), "Well I don't know about that.");
+  assert.equal(cleanScreenOcrText("|’ll go."), "I'll go.");
+  assert.equal(cleanScreenOcrText("Left | right |"), "Left right");
+  assert.equal(cleanScreenOcrText("x| can"), "x can");
+});
+
+test('short dialogue can include an English one-letter word', () => {
+  for (const text of ['I am.', "I can't!", 'I know.', 'A trap!']) {
+    assert.equal(evaluateOcrResult({ text, confidence: 90 }).accepted, true, text);
+    assert.equal(evaluateOcrResult({ text, confidence: 15 }).accepted, false, text);
+  }
+  assert.equal(evaluateOcrResult({ text: 'X noise', confidence: 95 }).accepted, false);
+});
+
 test('cleanup preserves legitimate subtitle words, numbers and short low confidence is rejected', () => {
-  const { cleanScreenOcrText } = require('../../../src/shared/ocr/text-utils');
   assert.equal(cleanScreenOcrText('Start speaking English in 2026.'), 'Start speaking English in 2026.');
   assert.equal(cleanScreenOcrText('42 people arrived.'), '42 people arrived.');
   assert.equal(evaluateOcrResult({ text: 'Go!', confidence: 5 }).accepted, false);

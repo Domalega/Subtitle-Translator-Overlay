@@ -10,9 +10,13 @@ A Windows app that reads English text from your screen and shows translations in
 2. Select **Choose subtitle area** and drag around the English subtitles.
 3. Click **Start translation**. Use **Stop translation** to pause.
 4. Choose your language in **Settings → Translation** and where translations appear in **Settings → Display**.
-5. For a one-off translation, click **Translate an area** or press **Ctrl+Shift+T**.
+5. Click **Translate once** or press **Ctrl+Shift+T** to translate any selection. **Resume translation** returns to the running subtitle session.
+
+Copy and edit actions appear beside the result. Expand **Original · English** to read the source or select a word to save it. Open **… → Dictionary** to search and review saved words.
 
 OCR runs locally with a bundled English model; translation requires internet access. Screen capture is designed for the primary monitor, and recognition quality depends on text size, contrast and background. Live game/video playback and Windows display scaling still require manual validation.
+
+For games, start with a tight rectangle around both subtitle lines on the primary display. The Windows helper reads that rectangle on demand. If a game gives a black or frozen image, try borderless windowed mode. To use the Electron capture path for comparison, set `$env:OCR_CAPTURE = 'electron'` in PowerShell before launching the app from that shell. Close the running instance first. Remove the override with `Remove-Item Env:OCR_CAPTURE`.
 
 ## Built with
 
@@ -24,7 +28,7 @@ OCR runs locally with a bundled English model; translation requires internet acc
 
 ## Run from source
 
-Requires **Windows** and **Node.js 24.13.0+**.
+Requires **Windows x64**, **Node.js 24.13.0+** and the Windows .NET Framework 4.x C# compiler for source builds. The portable app includes the compiled capture helper.
 
 ```sh
 git clone https://github.com/Domalega/Subtitle-Translator-Overlay.git

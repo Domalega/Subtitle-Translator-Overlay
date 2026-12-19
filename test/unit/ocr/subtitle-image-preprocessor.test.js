@@ -7,6 +7,39 @@ function rect(image, x, y, w, h, color = [255,255,255,255]) { for (let yy=y; yy<
 function textRow(image,y=50) { for(let x=80;x<=160;x+=20) rect(image,x,y,10,28); return image; }
 function read(image) { return PNG.sync.read(prepareSubtitleImage(image)); }
 function ink(image) { let total=0; for(let o=0;o<image.data.length;o+=4) if(image.data[o]<128)total++; return total; }
+
+test('a tight horizontal crop retains the first and last glyphs', () => {
+  const image = canvas();
+  for (let x = 0; x <= 230; x += 23) rect(image, x, 50, 10, 28);
+  assert.equal(ink(read(image)), 11 * 10 * 28);
+});
+
+test('bright sky does not join white letters, dim captions still work on dark scenes', () => {
+  const sky = canvas(), dim = canvas();
+  rect(sky, 0, 0, 240, 120, [170, 214, 240, 255]);
+  for (let x = 80; x <= 160; x += 20) rect(dim, x, 50, 10, 28, [190, 190, 190, 255]);
+  const expected = prepareSubtitleImage(textRow(canvas()));
+  assert.deepEqual(prepareSubtitleImage(textRow(sky)), expected);
+  assert.deepEqual(prepareSubtitleImage(dim), expected);
+  rect(dim, 8, 10, 30, 30);
+  assert.deepEqual(prepareSubtitleImage(dim), expected);
+});
+
+test('separated highlights and small clusters do not create an extra text row', () => {
+  const image = textRow(canvas(), 70);
+  rect(image, 5, 15, 20, 26);
+  rect(image, 200, 15, 15, 26);
+  rect(image, 30, 45, 10, 16);
+  rect(image, 50, 45, 10, 16);
+  assert.deepEqual(prepareSubtitleImage(image), prepareSubtitleImage(textRow(canvas(), 70)));
+});
+
+test('a short second line with matching letter height is preserved', () => {
+  const image = textRow(canvas(), 20);
+  rect(image, 105, 68, 10, 28);
+  rect(image, 125, 68, 10, 28);
+  assert.equal(ink(read(image)), 7 * 10 * 28);
+});
 test('background blobs and disconnected lower fragments do not alter the subtitle mask',()=>{ const clean=textRow(canvas()), noisy=textRow(canvas());rect(noisy,0,0,65,42);rect(noisy,10,92,25,28);rect(noisy,170,108,4,3);assert.deepEqual(prepareSubtitleImage(noisy),prepareSubtitleImage(clean)); });
 test('punctuation, apostrophes and dots above lowercase stems survive filtering',()=>{const plain=textRow(canvas()), marked=textRow(canvas());rect(marked,184,74,3,3);rect(marked,123,42,3,4);const a=read(plain),b=read(marked);assert.equal(ink(b)-ink(a),21);});
 test('both subtitle lines remain in their original order and spacing',()=>{const image=textRow(canvas(),20);textRow(image,75);const out=read(image);assert.equal(ink(out),10*10*28);assert.ok(out.height>80);});

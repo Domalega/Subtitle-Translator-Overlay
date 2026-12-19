@@ -118,11 +118,20 @@
       } finally {
         this.captureBusy = false;
         if (this.isRunning && scheduleNext && generation === this.generation) {
-          this.ocrTimer = this.setTimeout(() => this.capture({ scheduleNext: true, generation }), this.ocrIntervalMs);
+          this.scheduleCapture(generation);
         } else if (this.isRunning && generation !== this.generation) {
           this.capture({ scheduleNext: true, generation: this.generation });
         }
       }
+    }
+
+    scheduleCapture(generation) {
+      this.ocrTimer = this.setTimeout(() => {
+        if (!this.isRunning || generation !== this.generation) return;
+        // Avoid reading the GPU for frames that a slow OCR job cannot consume.
+        if (this.isBusy) this.scheduleCapture(generation);
+        else this.capture({ scheduleNext: true, generation });
+      }, this.ocrIntervalMs);
     }
 
     async consume(generation) {

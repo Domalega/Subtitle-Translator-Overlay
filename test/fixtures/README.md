@@ -8,6 +8,8 @@ These PNGs are synthetic text drawn locally with System.Drawing, not captures of
 | `subtitle-noisy.png` | Bright background blobs next to a white caption | `Okay guys, so we're in Vietnam and` |
 | `subtitle-two-lines.png` | Two yellow lines, punctuation, negation and a digit | `Wait! Don't go. There are 2 doors.` |
 
+Both source and packaged checks also place `subtitle-noisy.png` inside a 1500 × 200 crop. The caption must remain identical when the bright shapes no longer touch the crop boundary. Unit tests cover tight horizontal edges, dim text, bright sky, short second lines and the appearance and disappearance of small captions.
+
 Run `npm run test:ocr` from the repository root after `npm ci`. The offline smoke test checks recognized sentences after production preprocessing using the bundled English model. It also checks worker reuse and recovery from invalid image input; decoding errors in that deliberate failure case are expected if the overall check passes.
 
 The separate `test/integration/packaged-ocr-smoke.js` checks the packaged runtime and resources. Synthetic results do not establish accuracy on arbitrary gameplay or video backgrounds.

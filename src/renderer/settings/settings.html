@@ -10,11 +10,8 @@
 <body>
 <main class="toolWindow">
 <header class="toolTitlebar">
-<div>
 <strong data-i18n="settings">Settings</strong>
-<span data-i18n="make.translation.comfortable">Make translation comfortable</span>
-</div>
-<button id="closeWindow" data-i18n="close">Close</button>
+<button id="closeWindow" class="windowClose" data-i18n-title="close" data-i18n-aria-label="close">×</button>
 </header>
 <nav class="settingsNav" aria-label="Settings sections" data-i18n-aria-label="settings.sections">
 <button type="button" data-settings-section="translation" aria-pressed="true" data-i18n="translation">Translation</button>
@@ -25,24 +22,26 @@
 </nav>
 <div class="settingsContent">
 <section class="card" data-settings-panel="translation">
-<h2 data-i18n="translation">Translation</h2>
+<div class="formGrid">
+<div class="fieldGroup">
 <label><span data-i18n="translation.language">Translation language</span><select id="targetLanguageSelect"></select></label>
 <p class="hint" data-i18n="translation.language.hint">Changing the interface language also sets the translation language. English shows the original text.</p>
-<div class="formGrid">
-<div>
+</div>
+<div class="fieldGroup">
 <button id="selectOcrArea" data-i18n="choose.subtitle.area">Choose subtitle area</button>
 <p class="hint" data-i18n="select.only.the.original.english.subtitles.on.your.primary.displa">Select only the original English subtitles on your primary display.</p>
 </div>
+<div class="fieldGroup">
 <label>
-<span data-i18n="translate.an.area.shortcut">Translate an area · shortcut</span>
+<span data-i18n="translate.an.area.shortcut">Translate once · shortcut</span>
 <input id="gameHotkey" type="text" readonly="" aria-describedby="hotkeyHint">
 </label>
 <p id="hotkeyHint" class="hint" data-i18n="click.the.field.and.press.a.shortcut.with.ctrl.alt.or.shift.escape.c">Click the field and press a shortcut with Ctrl or Alt. Escape cancels.</p>
+</div>
 <p class="hint" data-i18n="ctrl.shift.o.restores.the.window.ctrl.shift.s.stops.subtitles">Ctrl+Shift+O restores the window. Ctrl+Shift+S stops subtitles.</p>
 </div>
 </section>
 <section class="card" data-settings-panel="display" hidden="">
-<h2 data-i18n="display">Display</h2>
 <div class="formGrid">
 <label>
 <span data-i18n="show.translation">Show translation</span>
@@ -121,7 +120,6 @@
 </div>
 </section>
 <section class="card" data-settings-panel="appearance" hidden="">
-<h2 data-i18n="appearance">Appearance</h2>
 <div class="formGrid">
 <label>
 <span data-i18n="interface.language">Interface language</span>
@@ -150,7 +148,6 @@
 </div>
 </section>
 <section class="card" data-settings-panel="dictionary" hidden="">
-<h2 data-i18n="dictionary">Dictionary</h2>
 <div class="formGrid">
 <label class="check">
 <input type="checkbox" id="deleteConfirmToggle" checked="">
@@ -174,7 +171,6 @@
 </div>
 </section>
 <section class="card" data-settings-panel="advanced" hidden="">
-<h2 data-i18n="advanced">Advanced</h2>
 <div class="formGrid">
 <label class="check">
 <input type="checkbox" id="developerModeToggle">

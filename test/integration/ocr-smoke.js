@@ -2,6 +2,7 @@
 const fs = require('node:fs'); const path = require('node:path'); const assert = require('node:assert/strict');
 const { createWorker } = require('tesseract.js');
 const { PNG } = require('pngjs');
+const { subtitleCases } = require('../helpers/subtitle-cases');
 const { prepareSubtitleImage } = require('../../src/main/services/subtitle-image-preprocessor');
 const { OcrWorkerService } = require('../../src/main/services/ocr-worker-service');
 async function main() {
@@ -20,12 +21,7 @@ async function main() {
     }
     await assert.rejects(service.recognize(Buffer.from('invalid image')));
     assert.match((await service.recognize(image)).data.text, /Hello world/i);
-    for (const [fixture, expected] of [
-      ['subtitle.png', 'Hello world. This is a subtitle.'],
-      ['subtitle-noisy.png', "Okay guys, so we're in Vietnam and"],
-      ['subtitle-two-lines.png', "Wait! Don't go. There are 2 doors."]
-    ]) {
-      const input = PNG.sync.read(fs.readFileSync(path.join(root, 'test/fixtures', fixture)));
+    for (const { input, fixture, expected } of subtitleCases(PNG)) {
       const prepared = prepareSubtitleImage({ ...input, pixelOrder: 'rgba' });
       const result = await service.recognize(prepared);
       assert.equal(result.data.text.trim().replace(/\s+/g, ' '), expected, fixture);

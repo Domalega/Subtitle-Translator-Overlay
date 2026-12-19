@@ -7,7 +7,9 @@
   "description": "Always-on-top OCR overlay that translates selected English screen text into Russian.",
   "main": "src/main.js",
   "scripts": {
+    "prestart": "node scripts/build-capture.js",
     "start": "electron .",
+    "preverify": "node scripts/build-capture.js",
     "check:files": "node scripts/check-files.js",
     "check:ui": "node scripts/check-ui-contract.js && node scripts/check-protected-ui.js",
     "test": "node scripts/run-tests.js",
@@ -48,6 +50,10 @@
       "icon": "src/assets/app.ico"
     },
     "extraResources": [
+      {
+        "from": "out/RegionCapture.exe",
+        "to": "RegionCapture.exe"
+      },
       {
         "from": "resources/ocr/eng.traineddata",
         "to": "eng.traineddata"

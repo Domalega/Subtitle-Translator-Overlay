@@ -222,6 +222,7 @@ const screenOcrCoordinator = new ScreenOcrCoordinator({
   translate: (text, options) => translate(text, options),
   hasOcrArea: () => hasOcrArea,
   onRunningChange: (running) => {
+    window.overlayApi.setContinuousOcr(running).catch(error => notify(error.message));
     if (running) setRunning(false);
     isOcrRunning = running;
     updateControls();
@@ -330,25 +331,51 @@ let isGameMode = false, manualTranslationRequestId = 0, capturePending = false, 
 let snapshot = null, editSnapshot = null, selectedWord = '';
 function notify(message) { actionStatus.hidden = !message; actionStatus.textContent = message; actionStatus.classList.toggle('notice',/failed|could not|unavailable|busy/i.test(message)); }
 function updateControls() {
-  document.getElementById('emptyResult').hidden = Boolean(russianTextElement.textContent.trim());
+  const hasOriginal = Boolean(englishTextElement.textContent.trim());
+  const hasTranslation = Boolean(russianTextElement.textContent.trim());
+  const showResult = editing || hasOriginal || hasTranslation;
+  const resume = hasOcrArea && resumeAfterManual && !capturePending && !editing;
+  const mode = isOcrRunning ? 'stop' : hasOcrArea ? 'play' : 'area';
+  const t = window.I18n.t;
+
+  panel.dataset.mode = mode;
+  panel.classList.toggle('intro', !showResult && !hasOcrArea);
+  panel.classList.toggle('editing', editing);
+  document.getElementById('welcome').hidden = showResult;
+  document.querySelector('.results').hidden = !showResult;
+  if (!showResult) {
+    document.getElementById('areaStatus').textContent = t(capturePending ? 'translate.an.area'
+      : isOcrRunning ? 'watching.for.subtitles' : hasOcrArea ? 'subtitle.area.selected' : 'translate.what.you.watch');
+    document.getElementById('welcomeHint').textContent = t(capturePending ? 'capture.hint'
+      : isOcrRunning ? 'listening.hint' : hasOcrArea ? 'ready.hint' : 'choose.the.english.subtitle.area.then.start.translating.into.russ');
+  }
+  document.getElementById('resultState').textContent = t(editing ? 'edit.original'
+    : isOcrRunning ? 'translation.live' : resume ? 'translation.paused' : 'translation');
+  playPauseButton.hidden = editing || resume;
   playPauseButton.disabled = capturePending || editing;
-  playPauseButton.textContent = isOcrRunning ? window.I18n.t("stop.translation") : isGameMode && resumeAfterManual ? window.I18n.t("continue.subtitles") : hasOcrArea ? window.I18n.t("start.translation") : window.I18n.t("choose.subtitle.area");
-  captureButton.disabled = capturePending || editing;
-  document.getElementById('copyTranslation').disabled = !englishTextElement.textContent.trim();
-  document.getElementById('welcome').hidden = hasOcrArea || isGameMode;
-  document.getElementById('resumeTranslation').hidden = !resumeAfterManual || capturePending || editing;
-  document.getElementById('editOriginal').hidden = editing;
-  document.getElementById('editOriginal').disabled = capturePending || !englishTextElement.textContent.trim();
+  document.getElementById('playLabel').textContent = t(isOcrRunning ? 'stop.translation'
+    : hasOcrArea ? 'start.translation' : 'choose.subtitle.area');
+  document.getElementById('resumeTranslation').hidden = !resume;
+  captureButton.hidden = editing;
+  captureButton.disabled = capturePending;
+  document.getElementById('selectOcrArea').hidden = !hasOcrArea || editing;
+  document.getElementById('selectOcrArea').disabled = capturePending;
+  ocrOnceButton.hidden = !hasOcrArea;
+  ocrOnceButton.disabled = capturePending || editing || isGameMode;
+  document.getElementById('copyTranslation').hidden = editing || !hasTranslation || russianTextElement.textContent === t('translating');
+  document.getElementById('copyTranslation').disabled = capturePending;
+  document.getElementById('editOriginal').hidden = editing || !hasOriginal;
+  document.getElementById('editOriginal').disabled = capturePending;
+  document.getElementById('originalDetails').hidden = !hasOriginal && !editing;
   retranslateButton.hidden = !editing;
   document.getElementById('cancelEdit').hidden = !editing;
-  ocrOnceButton.disabled = capturePending || editing || isGameMode;
-  document.getElementById('selectOcrArea').disabled = capturePending || editing;
 }
 async function chooseArea() { try { await window.overlayApi.selectOcrArea(); } catch(error) { notify(window.I18n.t("could.not.select.area")+error.message); } }
 async function resumeSubtitles() {
   manualTranslationRequestId++;
   await window.overlayApi.setGameModeEnabled(false);
   isGameMode = false; resumeAfterManual = false; outputRouter.setGameMode(false);
+  notify('');
   if (hasOcrArea) screenOcrCoordinator.start(); else chooseArea();
   updateControls();
 }
@@ -382,12 +409,25 @@ document.getElementById('selectOcrArea').addEventListener('click', chooseArea);
 document.getElementById('resumeTranslation').addEventListener('click', () => resumeSubtitles().catch(error=>notify(error.message)));
 document.getElementById('editOriginal').addEventListener('click', () => {
   if(!englishTextElement.textContent.trim()) return;
-  editSnapshot = { english:englishTextElement.textContent, russian:russianTextElement.textContent, running:isOcrRunning, manual:isGameMode, resume:resumeAfterManual };
+  editSnapshot = { expanded:document.getElementById('originalDetails').open, english:englishTextElement.textContent, russian:russianTextElement.textContent, running:isOcrRunning, manual:isGameMode, resume:resumeAfterManual };
   resumeAfterManual ||= isOcrRunning; screenOcrCoordinator.stop(window.I18n.t("editing.original.text")); manualTranslationRequestId++; editing = true;
-  document.getElementById('originalDetails').open = true; englishTextElement.contentEditable='true'; englishTextElement.setAttribute('aria-readonly','false'); updateControls(); englishTextElement.focus();
+  addWordButton.hidden = true;
+  document.getElementById('originalDetails').open = true;
+  englishTextElement.setAttribute('contenteditable', 'true');
+  englishTextElement.setAttribute('aria-readonly', 'false');
+  updateControls();
+  englishTextElement.focus();
 });
-function finishEditing() { editing=false; englishTextElement.contentEditable='false'; englishTextElement.setAttribute('aria-readonly','true'); updateControls(); document.getElementById('editOriginal').focus(); }
+function finishEditing() {
+  editing = false;
+  document.getElementById('originalDetails').open = editSnapshot.expanded;
+  englishTextElement.removeAttribute('contenteditable');
+  englishTextElement.setAttribute('aria-readonly', 'true');
+  updateControls();
+  document.getElementById('editOriginal').focus();
+}
 document.getElementById('cancelEdit').addEventListener('click', () => {
+  notify('');
   manualTranslationRequestId++; englishTextElement.textContent=editSnapshot.english; russianTextElement.textContent=editSnapshot.russian; resumeAfterManual=editSnapshot.resume; isGameMode=editSnapshot.manual; finishEditing(); if(editSnapshot.running) screenOcrCoordinator.start();
 });
 retranslateButton.addEventListener('click', async () => {
@@ -397,7 +437,7 @@ retranslateButton.addEventListener('click', async () => {
   catch(error) { if(requestId===manualTranslationRequestId) notify(window.I18n.t("translation.failed.you.can.retry.without.losing.your.edits")); }
   finally { retranslateButton.disabled=false; }
 });
-document.addEventListener('selectionchange', () => { const sel=window.getSelection(); const inResult=sel?.anchorNode && document.querySelector('.subtitleBox').contains(sel.anchorNode); selectedWord=inResult ? cleanSelectedWord(sel.toString()) : ''; addWordButton.hidden=!selectedWord; if(selectedWord && isOcrRunning) { resumeAfterManual=true; screenOcrCoordinator.stop(window.I18n.t("subtitles.paused.while.you.select.text")); isGameMode=true; outputRouter.setGameMode(true); updateControls(); } });
+document.addEventListener('selectionchange', () => { const sel=window.getSelection(); const inResult=sel?.anchorNode && (englishTextElement.contains(sel.anchorNode) || russianTextElement.contains(sel.anchorNode)); selectedWord=inResult ? cleanSelectedWord(sel.toString()) : ''; addWordButton.hidden=!selectedWord || editing; if(selectedWord && isOcrRunning) { resumeAfterManual=true; screenOcrCoordinator.stop(window.I18n.t("subtitles.paused.while.you.select.text")); isGameMode=true; outputRouter.setGameMode(true); updateControls(); } });
 addWordButton.addEventListener('mousedown', event=>event.preventDefault());
 document.getElementById('copyTranslation').addEventListener('click', async () => { try { await navigator.clipboard.writeText(russianTextElement.textContent); notify(window.I18n.t("translation.copied")); } catch(error) { notify(window.I18n.t("could.not.copy.select.the.text.and.press.ctrl.c")); } });
 document.getElementById('minimizeWindow').addEventListener('click',()=>window.overlayApi.minimizeWindow());
@@ -428,7 +468,6 @@ window.overlayApi.onOcrAreaChanged((area) => {
   const wasRunning = isOcrRunning;
   screenOcrCoordinator.stop('');
   hasOcrArea = Boolean(area && Number.isFinite(area.width) && Number.isFinite(area.height) && area.width > 0 && area.height > 0);
-  document.getElementById('areaStatus').textContent = hasOcrArea ? window.I18n.t("subtitle.area.selected") : window.I18n.t("no.subtitle.area.selected");
   statusElement.textContent = hasOcrArea ? window.I18n.t("ready.to.translate") : window.I18n.t("choose.a.subtitle.area.to.begin");
   updateControls();
   if (wasRunning && hasOcrArea && !isGameMode) screenOcrCoordinator.start();
@@ -436,10 +475,10 @@ window.overlayApi.onOcrAreaChanged((area) => {
 
 document.addEventListener('keydown',event=>{if(event.key==='Escape' && editing){event.preventDefault();document.getElementById('cancelEdit').click();}});
 
-document.addEventListener('locale-changed', () => { updateControls(); document.getElementById('areaStatus').textContent=window.I18n.t(hasOcrArea?'subtitle.area.selected':'no.subtitle.area.selected'); });
+document.addEventListener('locale-changed', updateControls);
 
 function updateTranslationHeading() {
-  document.getElementById('translationHeading').textContent=window.I18n.t('translation')+' · '+window.I18n.languages[targetLanguage];
+  document.getElementById('translationHeading').textContent=window.I18n.languages[targetLanguage];
 }
 function applyTargetLanguage(value) {
   if (!Object.hasOwn(window.I18n.languages,value) || value===targetLanguage) { updateTranslationHeading(); return; }

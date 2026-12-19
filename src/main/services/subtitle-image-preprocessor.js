@@ -1,22 +1,74 @@
 'use strict';
 const { PNG } = require('pngjs');
+const { subtitlePixel } = require('../../shared/ocr/subtitle-pixel');
+
+function findTextLines(glyphs) {
+  const rows = [];
+  for (const c of glyphs.sort((a, b) => b.height - a.height)) {
+    const center = (c.top + c.bottom) / 2;
+    const row = rows.find(l => Math.abs(center - l.center) <= c.height * 0.5);
+    if (row) row.glyphs.push(c);
+    else rows.push({ center, height: c.height, glyphs: [c] });
+  }
+
+  // Two distant highlights at the same height should not frame an entire row.
+  const lines = [];
+  for (const row of rows) {
+    let line;
+    for (const c of row.glyphs.sort((a, b) => a.left - b.left)) {
+      if (!line || c.left - line.right > row.height * 1.8) {
+        line = { left: c.left, right: c.right, top: c.top, bottom: c.bottom, height: c.height, glyphs: [c] };
+      } else {
+        line.glyphs.push(c);
+        if (line.glyphs.length === 2) lines.push(line);
+        line.top = Math.min(line.top, c.top);
+        line.bottom = Math.max(line.bottom, c.bottom);
+        line.right = Math.max(line.right, c.right);
+        line.height = Math.max(line.height, c.height);
+      }
+    }
+  }
+  // Use the longest run as the reference for small, ambiguous clusters.
+  if (lines.length < 2) return lines;
+  const main = lines.reduce((a, b) => a.glyphs.length >= b.glyphs.length ? a : b);
+  return lines.filter(l => l === main || l.glyphs.length >= 5 || (
+    Math.abs(l.top - main.top) <= main.height * 2.4
+    && l.height >= main.height * 0.62 && l.height <= main.height * 1.6
+  ));
+}
 
 // Isolate aligned glyphs before OCR. Bright scenery is not text just because it
 // passes the colour threshold. Input is Electron's BGRA bitmap; output is opaque
 // dark text on white, with a small border for Tesseract's page segmentation.
-function prepareSubtitleImage({ data, width, height, pixelOrder = 'bgra' }) {
+function prepareSubtitleFrame({ data, width, height, pixelOrder = 'bgra' }) {
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || data?.length !== width * height * 4) throw new Error('Invalid subtitle bitmap');
   const count = width * height;
   const labels = new Int32Array(count);
-  const queue = new Int32Array(count);
+  let foreground = 0, bright = 0;
   for (let p = 0; p < count; p++) {
     const o = p * 4, r = data[o + (pixelOrder === 'bgra' ? 2 : 0)], g = data[o + 1], b = data[o + (pixelOrder === 'bgra' ? 0 : 2)];
-    const maximum = Math.max(r, g, b), minimum = Math.min(r, g, b);
-    labels[p] = data[o + 3] > 0 && ((maximum > 175 && maximum - minimum < 95) || (r >= 170 && g >= 115 && b <= 170 && r >= b + 40)) ? -1 : 0;
+    const level = data[o + 3] ? subtitlePixel(r, g, b) : 0;
+    labels[p] = -level;
+    if (level) foreground++;
+    if (level === 2) bright++;
   }
+  // Only prefer the brighter mask when it actually contains a line. A
+  // single bright object should not erase a dim caption elsewhere.
+  const preferBright = bright >= 24 && bright < foreground;
+  let detected = detectLines(labels, width, height, preferBright ? bright : foreground, preferBright ? -2 : -1);
+  if (preferBright && !detected.textLines.length && foreground - bright >= 24) {
+    for (let p = 0; p < count; p++) if (labels[p] > 0) labels[p] = -2;
+    detected = detectLines(labels, width, height, foreground, -1);
+  }
+  return renderMask(labels, width, height, detected);
+}
+
+// Negative labels denote unvisited pixels, positive labels identify components.
+function detectLines(labels, width, height, foreground, threshold) {
+  const queue = new Int32Array(foreground);
   const components = [];
-  for (let p = 0; p < count; p++) {
-    if (labels[p] !== -1) continue;
+  for (let p = 0; p < labels.length; p++) {
+    if (labels[p] > threshold) continue;
     const id = components.length + 1;
     let head = 0, tail = 1, left = width, right = 0, top = height, bottom = 0;
     queue[0] = p; labels[p] = id;
@@ -27,26 +79,21 @@ function prepareSubtitleImage({ data, width, height, pixelOrder = 'bgra' }) {
         const nx = x + dx, ny = y + dy;
         if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
         const next = ny * width + nx;
-        if (labels[next] === -1) { labels[next] = id; queue[tail++] = next; }
+        if (labels[next] <= threshold) { labels[next] = id; queue[tail++] = next; }
       }
     }
     components.push({ id, left, right, top, bottom, width: right - left + 1, height: bottom - top + 1, pixels: tail });
   }
-  const interior = components.filter(c => c.left > 0 && c.top > 0 && c.right < width - 1 && c.bottom < height - 1);
+  // A tight horizontal selection may touch the first or last letter.
+  const interior = components.filter(c => c.top > 0 && c.bottom < height - 1);
   const plausible = interior.filter(c => c.height >= 6 && c.width <= c.height * 2.5 && c.pixels >= 8);
   const heights = plausible.map(c => c.height).sort((a, b) => a - b);
   const typicalHeight = heights[Math.floor(heights.length / 2)] || 0;
   const glyphs = plausible.filter(c => c.height >= typicalHeight * 0.55 && c.height <= typicalHeight * 1.9);
-  const lines = [];
-  for (const c of glyphs.sort((a, b) => b.height - a.height)) {
-    const center = (c.top + c.bottom) / 2;
-    const line = lines.find(l => Math.abs(center - l.center) <= Math.min(c.height, l.height) * 0.5);
-    if (line) {
-      line.glyphs.push(c); line.left = Math.min(line.left, c.left); line.right = Math.max(line.right, c.right);
-      line.top = Math.min(line.top, c.top); line.bottom = Math.max(line.bottom, c.bottom);
-    } else lines.push({ center, height: c.height, left: c.left, right: c.right, top: c.top, bottom: c.bottom, glyphs: [c] });
-  }
-  const textLines = lines.filter(l => l.glyphs.length >= 2);
+  return { components, textLines: findTextLines(glyphs) };
+}
+
+function renderMask(labels, width, height, { components, textLines }) {
   // If geometry is inconclusive, preserve the original threshold mask. This
   // keeps isolated characters and unusual fonts instead of silently erasing them.
   const kept = new Set(textLines.length ? components.filter(c => textLines.some(l => {
@@ -60,27 +107,41 @@ function prepareSubtitleImage({ data, width, height, pixelOrder = 'bgra' }) {
   const bounds = selected.reduce((b, c) => ({ left: Math.min(b.left, c.left), top: Math.min(b.top, c.top), right: Math.max(b.right, c.right), bottom: Math.max(b.bottom, c.bottom) }), { left: width, top: height, right: -1, bottom: -1 });
   const { left, top, right, bottom } = selected.length ? bounds : { left: 0, top: 0, right: width - 1, bottom: height - 1 };
   const border = 10;
-  const png = new PNG({ width: right - left + 1 + border * 2, height: bottom - top + 1 + border * 2 });
-  png.data.fill(255);
+  const maskWidth = right - left + 1 + border * 2, maskHeight = bottom - top + 1 + border * 2;
+  const mask = Buffer.alloc(maskWidth * maskHeight, 255);
+  if (!components.length) return { empty: true, image: grayscalePng(mask, maskWidth, maskHeight) };
+  const keepLabel = new Uint8Array(components.length + 1);
+  for (const id of kept) keepLabel[id] = 1;
   for (let y = top; y <= bottom; y++) for (let x = left; x <= right; x++) {
-    if (!kept.has(labels[y * width + x])) continue;
-    const o = ((y - top + border) * png.width + x - left + border) * 4;
-    png.data[o] = png.data[o + 1] = png.data[o + 2] = 0;
+    const id = labels[y * width + x];
+    if (id > 0 && keepLabel[id]) mask[(y - top + border) * maskWidth + x - left + border] = 0;
   }
   // Normalize detected letter height, not the full screenshot dimensions. Large
   // screen fonts can be as troublesome to the LSTM as very small characters.
   const lineHeight = textLines.length ? Math.max(...textLines.map(l => l.height)) : 30;
   const scale = lineHeight >= 24 && lineHeight <= 36 ? 1 : Math.max(0.5, Math.min(3, 30 / lineHeight));
-  if (scale === 1) return PNG.sync.write(png);
-  const resized = new PNG({ width: Math.max(1, Math.round(png.width * scale)), height: Math.max(1, Math.round(png.height * scale)) });
-  for (let y = 0; y < resized.height; y++) for (let x = 0; x < resized.width; x++) {
-    const sx = Math.min(png.width - 1, x / scale), sy = Math.min(png.height - 1, y / scale);
-    const ix = Math.floor(sx), iy = Math.floor(sy), fx = sx - ix, fy = sy - iy;
-    const value = (px, py) => png.data[(Math.min(png.height - 1, py) * png.width + Math.min(png.width - 1, px)) * 4];
-    const shade = Math.round(value(ix, iy) * (1 - fx) * (1 - fy) + value(ix + 1, iy) * fx * (1 - fy) + value(ix, iy + 1) * (1 - fx) * fy + value(ix + 1, iy + 1) * fx * fy);
-    const o = (y * resized.width + x) * 4;
-    resized.data[o] = resized.data[o + 1] = resized.data[o + 2] = shade; resized.data[o + 3] = 255;
+  if (scale === 1) return { empty: false, image: grayscalePng(mask, maskWidth, maskHeight) };
+  const w = Math.max(1, Math.round(maskWidth * scale)), h = Math.max(1, Math.round(maskHeight * scale));
+  const resized = Buffer.allocUnsafe(w * h);
+  for (let y = 0; y < h; y++) {
+    const sy = Math.min(maskHeight - 1, y / scale), iy = Math.floor(sy), fy = sy - iy;
+    const row = iy * maskWidth, next = Math.min(iy + 1, maskHeight - 1) * maskWidth;
+    for (let x = 0; x < w; x++) {
+      const sx = Math.min(maskWidth - 1, x / scale), ix = Math.floor(sx), fx = sx - ix;
+      const nx = Math.min(ix + 1, maskWidth - 1);
+      resized[y * w + x] = Math.round(mask[row + ix] * (1 - fx) * (1 - fy) + mask[row + nx] * fx * (1 - fy)
+        + mask[next + ix] * (1 - fx) * fy + mask[next + nx] * fx * fy);
+    }
   }
-  return PNG.sync.write(resized);
+  return { empty: false, image: grayscalePng(resized, w, h) };
 }
-module.exports = { prepareSubtitleImage };
+
+function grayscalePng(data, width, height) {
+  // The mask is opaque grayscale. Skip per-row filter selection and RGBA expansion.
+  return PNG.sync.write({ data, width, height }, { inputColorType: 0, colorType: 0, filterType: 0, deflateLevel: 1 });
+}
+
+function prepareSubtitleImage(bitmap) {
+  return prepareSubtitleFrame(bitmap).image;
+}
+module.exports = { prepareSubtitleImage, prepareSubtitleFrame };

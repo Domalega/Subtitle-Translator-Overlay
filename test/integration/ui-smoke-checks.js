@@ -17,6 +17,29 @@ async function runUiSmokeTest({app,mainWindow,createToolWindow,createSelectionWi
     check(await evaluate(mainWindow,"!document.getElementById('status').hidden && getComputedStyle(document.querySelector('.footer')).display!=='none'"),'Developer mode did not reveal status');
     await evaluate(mainWindow,"window.overlayApi.setUiSetting('developerMode',false)"); await settle();
     await screenshot(mainWindow,'main-first-run-dark');
+    const fits = () => evaluate(mainWindow, `(() => {
+      const workspace = document.querySelector('.workspace');
+      const buttons = [...document.querySelectorAll('.toolbar button:not([hidden])')];
+      return workspace.scrollHeight <= workspace.clientHeight + 1 && workspace.scrollWidth <= workspace.clientWidth + 1
+        && buttons.filter(b => b.classList.contains('primary')).length === 1
+        && buttons.every(b => b.getBoundingClientRect().bottom <= innerHeight && b.getBoundingClientRect().right <= innerWidth);
+    })()`);
+    check(await fits(), 'Initial controls overflow or have competing primary actions');
+    await evaluate(mainWindow, "window.applyInterfaceLocale('ru')");
+    await screenshot(mainWindow,'start-ru');
+    check(await evaluate(mainWindow, "document.querySelector('.scene').naturalWidth > 0 && document.querySelector('.results').hidden && document.getElementById('selectOcrArea').hidden"),'Missing selection guide or unexpected result actions');
+    await evaluate(mainWindow, 'hasOcrArea=true; updateControls()');
+    await screenshot(mainWindow,'ready-ru');
+    await evaluate(mainWindow, "isOcrRunning=true; englishTextElement.textContent='Follow the river until you reach the old bridge.'; russianTextElement.textContent='Иди вдоль реки до старого моста.'; updateControls()");
+    await screenshot(mainWindow,'live-ru');
+    mainWindow.setSize(620,260);
+    await screenshot(mainWindow,'small-ru');
+    check(await fits(), 'Russian controls overflow the minimum window');
+    await evaluate(mainWindow, "isOcrRunning=false; document.getElementById('editOriginal').click()");
+    await screenshot(mainWindow,'edit-ru');
+    check(await fits(), 'Editing has competing actions or clipped controls');
+    await evaluate(mainWindow, "document.getElementById('cancelEdit').click(); document.getElementById('originalDetails').open=false; englishTextElement.textContent=''; russianTextElement.textContent=''; hasOcrArea=false; window.applyInterfaceLocale('en'); updateControls()");
+    mainWindow.setSize(980,360);await settle();
     const settings=createToolWindow('renderer/settings/settings.html','Settings',600,760);
     const dictionary=createToolWindow('renderer/dictionary/dictionary.html','Dictionary',720,620);
     for(const [win,name] of [[settings,'settings'],[dictionary,'dictionary']]){watch(win,name);win.setPosition(-10000,-10000);win.showInactive();await loaded(win);}
@@ -45,6 +68,7 @@ async function runUiSmokeTest({app,mainWindow,createToolWindow,createSelectionWi
     await evaluate(mainWindow,"Promise.all(Array.from({length:23},(_,i)=>window.overlayApi.dictionaryAdd({english:'Example word '+i,russian:'Пример перевода '+i})))");await settle();
     check(await evaluate(dictionary,"document.querySelectorAll('.dictionaryItem').length===20 && !document.getElementById('dictionaryNext').disabled"),'Dictionary paging failed');
     await screenshot(dictionary,'dictionary-dark');
+    check(await evaluate(dictionary,"document.getElementById('studyButton').getBoundingClientRect().width > 0 && document.getElementById('exportButton').getAttribute('aria-label')==='Export dictionary'"),'Dictionary review or export is inaccessible');
     await evaluate(dictionary,"document.getElementById('studyButton').click()");await settle();
     check(await evaluate(dictionary,"document.getElementById('studyModal').getAttribute('role')==='dialog' && document.getElementById('studyModal').contains(document.activeElement)"),'Review dialog focus failed');
     await screenshot(dictionary,'review-dark');
@@ -64,11 +88,15 @@ async function runUiSmokeTest({app,mainWindow,createToolWindow,createSelectionWi
       check(await evaluate(settings,"document.documentElement.scrollWidth<=innerWidth && document.getElementById('localeSelect').value==="+JSON.stringify(locale)), 'Language picker layout failed: '+locale);
       check(await evaluate(settings,"document.getElementById('targetLanguageSelect').value==="+JSON.stringify(locale)), 'Translation language did not follow locale: '+locale);
       check(await evaluate(mainWindow,"targetLanguage==="+JSON.stringify(locale)), 'Main translation target differs: '+locale);
+      mainWindow.setSize(620,260);await settle();
+      check(await fits(), 'Minimum main layout failed: '+locale);
+      mainWindow.setSize(980,360);
       await screenshot(settings,'settings-language-'+locale);
     }
     await evaluate(settings,"window.overlayApi.setUiSetting('locale','ru')"); await settle();
     await evaluate(settings,"document.querySelector('[data-settings-section=translation]').click(); document.getElementById('targetLanguageSelect').value='hi'; document.getElementById('targetLanguageSelect').dispatchEvent(new Event('change'))"); await settle();
     await screenshot(settings,'translation-language-picker');
+    check(await evaluate(settings,"document.getElementById('targetLanguageSelect').getBoundingClientRect().width > 150 && document.querySelector('.settingsContent').scrollWidth <= document.querySelector('.settingsContent').clientWidth"),'Translation settings overflow or language selector is too narrow');
     settings.close();await settle();const reopened=createToolWindow('renderer/settings/settings.html','Settings',600,760);await loaded(reopened);await settle();
     check(await evaluate(reopened,"document.getElementById('targetLanguageSelect').value==='hi'"),'Independent translation target did not persist');
     check(await evaluate(reopened,"document.documentElement.lang==='ru' && document.getElementById('localeSelect').value==='ru'"),'Language did not persist after reopen');

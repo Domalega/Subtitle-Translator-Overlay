@@ -11,54 +11,52 @@
 <main class="app">
 <section class="panel">
 <header class="titlebar">
-<strong data-i18n="subtitle.translator">Subtitle Translator</strong>
-<div class="row">
-<details class="menu" id="moreMenu">
-<summary class="iconButton" aria-label="More actions" title="More actions" data-i18n-aria-label="more.actions" data-i18n-title="more.actions"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h16M4 12h16M4 18h16"/></svg></summary>
-<div>
-<button id="dictionaryOpen" data-i18n="dictionary">Dictionary</button>
-<button id="ocrOnce" data-i18n="read.subtitle.area.once">Read subtitle area once</button>
-<button id="restoreSize" data-i18n="restore.window.size">Restore window size</button>
-</div>
-</details>
-<button id="settingsToggle" class="iconButton" aria-label="Settings" title="Settings" data-i18n-aria-label="settings" data-i18n-title="settings"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19.50 12.00L19.44 12.98L21.66 14.59L21.24 15.83L18.50 15.75L17.95 16.57L17.30 17.30L16.57 17.95L17.00 20.66L15.83 21.24L13.94 19.24L12.98 19.44L12.00 19.50L11.02 19.44L9.41 21.66L8.17 21.24L8.25 18.50L7.43 17.95L6.70 17.30L6.05 16.57L3.34 17.00L2.76 15.83L4.76 13.94L4.56 12.98L4.50 12.00L4.56 11.02L2.34 9.41L2.76 8.17L5.50 8.25L6.05 7.43L6.70 6.70L7.43 6.05L7.00 3.34L8.17 2.76L10.06 4.76L11.02 4.56L12.00 4.50L12.98 4.56L14.59 2.34L15.83 2.76L15.75 5.50L16.57 6.05L17.30 6.70L17.95 7.43L20.66 7.00L21.24 8.17L19.24 10.06L19.44 11.02Z"/><circle cx="12" cy="12" r="3"/></svg></button>
-<button id="minimizeWindow" aria-label="Minimize window" title="Minimize window" data-i18n-title="minimize.window" data-i18n-aria-label="minimize.window">−</button>
-<button id="closeWindow" aria-label="Quit application" title="Quit application" data-i18n-title="quit.application" data-i18n-aria-label="quit.application">×</button>
-</div>
+  <img class="brand" src="../../assets/app.png" alt="">
+  <strong data-i18n="subtitle.translator">Subtitle Translator</strong>
+  <div class="languages">English <svg class="icon arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-6-6 6 6-6 6"/></svg><span id="translationHeading"></span></div>
+  <details class="menu" id="moreMenu">
+    <summary class="iconButton" data-i18n-aria-label="more.actions" data-i18n-title="more.actions"><svg class="icon more" viewBox="0 0 24 24" aria-hidden="true"><g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></g></svg></summary>
+    <div>
+      <button id="dictionaryOpen"><svg class="icon book" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19V5a2 2 0 0 1 2-2h12v18H7a2 2 0 1 1 0-4h12M9 7h6"/></svg><span data-i18n="dictionary">Dictionary</span></button>
+      <button id="ocrOnce"><svg class="icon read" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM9 9h6m-6 5h4"/></svg><span data-i18n="read.subtitle.area.once">Read subtitle area once</span></button>
+      <button id="restoreSize"><svg class="icon restore" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18"/></svg><span data-i18n="restore.window.size">Restore window size</span></button>
+    </div>
+  </details>
+  <button id="settingsToggle" class="iconButton" data-i18n-aria-label="settings" data-i18n-title="settings"><svg class="icon gear" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4 1-2h4l1 2 2 1 2 .1 2 3.5-1.3 2v2.8l1.3 2-2 3.5-2 .1-2 1-1 2h-4l-1-2-2-1-2-.1-2-3.5 1.3-2v-2.8L3 8.6l2-3.5L7 5Z"/><circle cx="12" cy="12" r="3.5"/></svg></button>
+  <span class="divider"></span>
+  <button id="minimizeWindow" class="iconButton" data-i18n-aria-label="minimize.window" data-i18n-title="minimize.window"><svg class="icon minimize" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+  <button id="closeWindow" class="iconButton" data-i18n-aria-label="quit.application" data-i18n-title="quit.application"><svg class="icon close" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 14 14m0-14L5 19"/></svg></button>
 </header>
 <div class="workspace">
-<div id="welcome" class="welcome">
-<h1 data-i18n="translate.what.you.watch">Translate what you watch</h1>
-<p class="hint" data-i18n="choose.the.english.subtitle.area.then.start.translating.into.russ">Choose the English subtitle area, then start translating into Russian.</p>
-</div>
-<div class="toolbar">
-<button id="playPause" class="primary" data-i18n="choose.subtitle.area">Choose subtitle area</button>
-<button id="captureTranslate" data-i18n="translate.an.area">Translate an area</button>
-</div>
-<div class="areaRow">
-<span id="areaStatus" data-i18n="no.subtitle.area.selected">No subtitle area selected</span>
-<button id="selectOcrArea" class="textButton" data-i18n="change.area">Change area</button>
-</div>
-<p id="overlayNotice" class="overlayNotice" hidden="" data-i18n="translation.is.shown.over.your.video.the.full.result.is.also.avai">Translation is shown over your video. The full result is also available below.</p>
-<div class="subtitleBox">
-<div class="label" id="translationHeading">Translation · Русский</div>
-<p id="emptyResult" class="hint" data-i18n="your.translation.will.appear.here">Your translation will appear here.</p>
-<div id="russianText" class="subtitleText">
-</div>
-<details class="original" id="originalDetails">
-<summary data-i18n="original.english">Original · English</summary>
-<div id="englishText" class="subtitleText" role="textbox" aria-label="Original text" aria-readonly="true" data-i18n-aria-label="original.text">
-</div>
-</details>
-</div>
-<div class="resultActions">
-<button id="copyTranslation" data-i18n="copy.translation">Copy translation</button>
-<button id="editOriginal" data-i18n="edit.original">Edit original</button>
-<button id="addWord" hidden="" data-i18n="add.selected.word">Add selected word</button>
-<button id="retranslateButton" hidden="" data-i18n="translate.changes">Translate changes</button>
-<button id="cancelEdit" hidden="" data-i18n="cancel.editing">Cancel editing</button>
-<button id="resumeTranslation" hidden="" data-i18n="continue.subtitles">Continue subtitles</button>
-</div>
+  <div id="welcome" class="welcome">
+    <h1 id="areaStatus"></h1>
+    <p id="welcomeHint" class="hint"></p>
+  </div>
+  <img class="scene" src="subtitle-guide.svg" alt="">
+  <div class="results" hidden>
+    <div class="resultActions">
+      <span class="state" id="resultState"></span>
+      <button id="addWord" class="textButton" hidden data-i18n="add.selected.word">Add selected word</button>
+      <button id="editOriginal" class="textButton" data-i18n-aria-label="edit.original" data-i18n-title="edit.original"><svg class="icon edit" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 15 12-12a2 2 0 0 1 3 0l2 2a2 2 0 0 1 0 3L9 20l-6 1zM14 5l5 5"/></svg><span data-i18n="edit.original">Edit original</span></button>
+      <button id="copyTranslation" class="textButton" data-i18n-aria-label="copy.translation" data-i18n-title="copy.translation"><svg class="icon copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></svg><span data-i18n="copy.translation">Copy translation</span></button>
+    </div>
+    <div class="subtitleBox">
+      <div id="russianText" class="subtitleText" dir="auto"></div>
+      <details class="original" id="originalDetails">
+        <summary data-i18n="original.english">Original · English</summary>
+        <div id="englishText" class="subtitleText" role="textbox" aria-readonly="true" data-i18n-aria-label="original.text"></div>
+      </details>
+    </div>
+    <p id="overlayNotice" class="hint" hidden data-i18n="translation.is.shown.over.your.video.the.full.result.is.also.avai"></p>
+  </div>
+  <div class="toolbar">
+    <button id="playPause" class="primary"><svg class="icon area" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H4a1 1 0 0 0-1 1v4m13-5h4a1 1 0 0 1 1 1v4M3 16v4a1 1 0 0 0 1 1h4m13-5v4a1 1 0 0 1-1 1h-4M7 10h10M7 14h7"/></svg><svg class="icon play" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6 4v16l13-8Z"/></svg><svg class="icon stop" viewBox="0 0 24 24" aria-hidden="true"><rect fill="currentColor" x="5" y="5" width="14" height="14" rx="2"/></svg><span id="playLabel"></span></button>
+    <button id="resumeTranslation" class="primary" hidden><svg class="icon play" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6 4v16l13-8Z"/></svg><span data-i18n="continue.subtitles">Continue subtitles</span></button>
+    <button id="selectOcrArea" class="textButton" hidden><svg class="icon area" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H4a1 1 0 0 0-1 1v4m13-5h4a1 1 0 0 1 1 1v4M3 16v4a1 1 0 0 0 1 1h4m13-5v4a1 1 0 0 1-1 1h-4M7 10h10M7 14h7"/></svg><span data-i18n="change.area">Change area</span></button>
+    <button id="captureTranslate"><svg class="icon camera" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="4"/></svg><span data-i18n="translate.an.area">One-time capture</span></button>
+    <button id="retranslateButton" class="primary" hidden><svg class="icon tick" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg><span data-i18n="translate.changes">Translate changes</span></button>
+    <button id="cancelEdit" class="textButton" hidden data-i18n="cancel.editing">Cancel editing</button>
+  </div>
 </div>
 <footer class="footer">
 <div id="status" class="status" role="status" hidden>Ready</div>

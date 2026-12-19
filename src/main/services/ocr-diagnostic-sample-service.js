@@ -85,10 +85,11 @@ class OcrDiagnosticSampleService {
   }
 
   recordCompletedCycle(sample) {
-    if (!Buffer.isBuffer(sample?.sourceImage) || !Buffer.isBuffer(sample?.ocrInputImage)) return false;
+    const deferred = typeof sample?.sourceImage === 'function';
+    if ((!deferred && !Buffer.isBuffer(sample?.sourceImage)) || !Buffer.isBuffer(sample?.ocrInputImage)) return false;
     this.lastSample = {
       frameId: nullableNumber(sample.frameId),
-      sourceImage: Buffer.from(sample.sourceImage),
+      sourceImage: deferred ? sample.sourceImage : Buffer.from(sample.sourceImage),
       ocrInputImage: Buffer.from(sample.ocrInputImage),
       createdAt: new Date(this.now()).toISOString(),
       appVersion: this.getAppVersion(),
@@ -149,7 +150,8 @@ class OcrDiagnosticSampleService {
       await this.fs.mkdir(root, { recursive: true });
       await this.fs.mkdir(temporaryPath);
       ownsTemporary = true;
-      await this.fs.writeFile(this.path.join(temporaryPath, 'source.png'), sample.sourceImage);
+      const source = typeof sample.sourceImage === 'function' ? sample.sourceImage() : sample.sourceImage;
+      await this.fs.writeFile(this.path.join(temporaryPath, 'source.png'), source);
       await this.fs.writeFile(this.path.join(temporaryPath, 'ocr-input.png'), sample.ocrInputImage);
       await this.fs.writeFile(this.path.join(temporaryPath, 'metadata.json'), JSON.stringify(createMetadata(sample), null, 2), 'utf8');
       await this.fs.rename(temporaryPath, finalPath);

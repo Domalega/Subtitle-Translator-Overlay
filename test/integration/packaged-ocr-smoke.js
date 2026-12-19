@@ -1,9 +1,15 @@
 'use strict';
 // Run with the packaged executable and ELECTRON_RUN_AS_NODE=1.
+const { subtitleCases } = require('../helpers/subtitle-cases');
 const fs = require('node:fs'); const path = require('node:path'); const assert = require('node:assert/strict');
 async function main() {
   const resources = fs.realpathSync(path.resolve(process.argv[2]));
   const archive = path.join(resources, 'app.asar');
+  const helper = path.join(resources, 'RegionCapture.exe');
+  assert.ok(fs.statSync(helper).size > 0);
+  // Invalid dimensions exercise the protocol without reading the CI desktop.
+  const probe = require('node:child_process').spawnSync(helper, [], { input: Buffer.alloc(24), windowsHide: true, timeout: 5000 });
+  assert.equal(probe.status, 2, 'packaged capture helper must reject a zero-size crop');
   const { createRequire } = require('node:module');
   const unpacked = path.join(resources, 'app.asar.unpacked');
   const workerRequire = createRequire(path.join(unpacked, 'node_modules/tesseract.js/src/worker-script/node/index.js'));
@@ -20,13 +26,9 @@ async function main() {
   try {
     const result = await service.recognize(fs.readFileSync(path.join(__dirname, '../fixtures/subtitle.png')));
     assert.match(result.data.text, /Hello world[.!]? This is a subtitle[.!]?/i);
-    for (const [fixture, expected] of [
-      ['subtitle-noisy.png', "Okay guys, so we're in Vietnam and"],
-      ['subtitle-two-lines.png', "Wait! Don't go. There are 2 doors."]
-    ]) {
-      const input = PNG.sync.read(fs.readFileSync(path.join(__dirname, '../fixtures', fixture)));
+    for (const { input, fixture, expected } of subtitleCases(PNG)) {
       const recognized = await service.recognize(prepareSubtitleImage({ ...input, pixelOrder: 'rgba' }));
-      assert.equal(recognized.data.text.trim().replace(/\s+/g, ' '), expected);
+      assert.equal(recognized.data.text.trim().replace(/\s+/g, ' '), expected, fixture);
     }
     console.log('Packaged OCR smoke passed: executable, ASAR modules, unpacked worker/WASM and external local model.');
   } finally { await service.dispose(); }

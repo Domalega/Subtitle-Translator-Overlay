@@ -51,13 +51,23 @@ These modules do not require Electron and can be tested with `node:test`.
 2. `src/renderer/capture/select.html` sends `complete-ocr-area` through preload.
 3. Main stores the selected OCR area and broadcasts `ocr-area-changed`.
 4. The main overlay enables one-shot read and continuous translation behavior through `ScreenOcrCoordinator`.
-5. `ScreenOcrCoordinator` polls `capture-screen-subtitle-frame` every 200 ms, with changed-frame detection and periodic forced refreshes; `Read once` forces capture.
-6. Main returns a cropped frame and area revision. `recognize-screen-subtitle-frame` prepares the crop with `src/main/services/subtitle-image-preprocessor.js` (component filtering, polarity, border and letter-height normalization), then runs the serialized Tesseract worker, rejects stale area revisions, cleans OCR text and returns text. Capture and recognition queues track generations across Stop/Start. The legacy `read-screen-subtitle` path remains available.
+5. `ScreenOcrCoordinator` schedules a poll 200 ms after capture and skips ticks while OCR is busy. Changed-frame detection and periodic refreshes remain active. Stop invalidates pending frames and cancels automatic reacquisition.
+6. Main holds at most two pending crops and passes frame IDs and metadata through IPC. Only the chosen frame is prepared by `src/main/services/subtitle-image-preprocessor.js` (component filtering, border, letter-height normalization and lossless grayscale PNG). Continuous reads reuse the last result for byte-identical crops or masks within the same area revision. Empty masks return empty text. Both still reach stabilization and tracking. Read once always invokes Tesseract. Stale area revisions and outdated renderer generations are discarded.
 7. `SubtitleStabilizer` filters empty OCR, OCR noise, duplicate subtitles, similar subtitles, and growing candidates.
 8. Accepted candidates are translated through the existing `translate` IPC path.
 9. `MainPanelOutput` updates the translated result and expandable English original.
 
 The automatic path uses the subtitle-area detector, candidate validator, tracker and adapter under `src/shared/ocr/`. Coordinate conversion is handled by `ocr-area-coordinates.js`; saved manual coordinates and automatic display/capture metadata are kept separate.
+
+The change detector checks both average luminance and a sampled pattern of contrasting white/yellow strokes. A short caption can therefore trigger a read before the one-second refresh on an otherwise stationary scene. Both paths use the same pixel classifier. The preprocessor prefers bright strokes to separate letters from scenery, falling back to a softer threshold for dim text when there is insufficient bright text. It groups nearby components into runs, allows letters at the horizontal crop edges and checks small clusters against the dominant line. These steps precede a single recognition pass with the bundled English model.
+
+Text cleanup normalizes curly apostrophes and interprets an isolated vertical bar as the pronoun “I” in a limited set of verb and contraction contexts. Short phrases containing “I” or “a” still need sufficient confidence and at least one multi-letter word. These are heuristics. The result depends on the selected area, font, contrast and background.
+
+### Windows capture
+
+The Windows main process requests below-normal CPU priority. `npm start` and `npm run verify` compile `native/RegionCapture.cs` to `out/RegionCapture.exe` with the system Framework64 compiler. Packaging copies it next to the English model. The helper uses GDI through System.Drawing to read a primary-display rectangle in physical pixels, including a vertical guard for automatic tracking. It reuses its bitmap while bounds stay fixed. Only explicit requests trigger capture. Redirected pipes carry bounds and opaque BGRA bytes. A two-second idle timeout releases the helper.
+
+One-shot selection also uses this path. Global detection, non-primary displays, incompatible dimensions, helper failures and the `OCR_CAPTURE=electron` override use Electron capture. A failed helper request backs off for 30 seconds. A successful read of a black or frozen game surface cannot reliably be distinguished from actual black or static content. Source diagnostics retain the most recent crop in memory and encode the original PNG only on save. Global detection also defers encoding its full screenshot until save.
 
 ## Near-Source Overlay
 
@@ -73,7 +83,7 @@ The overlay renderer uses `textContent`, measures its card on `requestAnimationF
 
 ## One-shot capture flow
 
-The Translate an area action (or its global shortcut) opens the capture selection window. Main recognizes the selected image and translates it, then sends the result to the main panel. The near-source overlay is hidden while this action owns the output. Internal game-mode names remain for compatibility; there is no user-facing Game mode switch.
+The Translate once action (or its global shortcut) opens the capture selection window. Main recognizes the selected image and translates it, then sends the result to the main panel. The near-source overlay is hidden while this action owns the output. Internal game-mode names remain for compatibility.
 
 ## Developer Diagnostics
 
@@ -140,7 +150,7 @@ Renderer to main through `ipcRenderer.invoke()`:
 - `export-dictionary`
 - `capture-screen-subtitle-frame`
 - `recognize-screen-subtitle-frame`
-- `read-screen-subtitle`
+- `set-continuous-ocr`
 - `select-ocr-area`
 - `complete-ocr-area`
 - `cancel-ocr-area`

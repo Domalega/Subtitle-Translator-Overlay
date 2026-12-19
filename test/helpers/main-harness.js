@@ -89,9 +89,14 @@ function mainHarness(t, options = {}) {
   const realRequire = createRequire(file);
   const worker = { setParameters: async () => {}, recognize: async () => ({ data: { text: 'Hello world', confidence: 90 } }), terminate: async () => {} };
   const context = vm.createContext({
-    require: name => name === 'electron' ? electron : name === 'tesseract.js' ? { createWorker: options.createWorker || (async () => worker) } : realRequire(name),
+    require: name => {
+      if (name === 'electron') return electron;
+      if (name === 'tesseract.js') return { createWorker: options.createWorker || (async () => worker) };
+      if (options.regionCapture && name === './services/region-capture') return { RegionCapture: class { constructor() { return options.regionCapture; } } };
+      return realRequire(name);
+    },
     __dirname: path.dirname(file), Buffer, URLSearchParams, AbortController, ArrayBuffer, Uint8Array,
-    performance, console: { ...console, error: (...args) => logs.push(args), debug: (...args) => logs.push(args) }, process: { env: {}, pid: process.pid }, setTimeout, clearTimeout,
+    performance, console: { ...console, error: (...args) => logs.push(args), debug: (...args) => logs.push(args) }, process: { env: {}, pid: process.pid, platform: options.regionCapture ? 'win32' : 'test' }, setTimeout, clearTimeout,
     fetch: options.fetch || (async () => ({ ok: true, json: async () => [[['Translation']]] }))
   });
   vm.runInContext(fs.readFileSync(file, 'utf8'), context, { filename: file });

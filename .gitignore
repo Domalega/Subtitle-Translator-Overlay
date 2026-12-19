@@ -3,6 +3,7 @@ node_modules/
 
 # Generated builds and coverage
 /dist/
+/out/
 /release/
 /coverage/
 /.nyc_output/

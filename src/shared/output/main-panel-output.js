@@ -29,7 +29,7 @@
     }
 
     setStatus(message) {
-      if (this.statusElement) this.statusElement.textContent = message || '';
+      if (this.statusElement && this.statusElement.textContent !== (message || '')) this.statusElement.textContent = message || '';
     }
 
     clear() {

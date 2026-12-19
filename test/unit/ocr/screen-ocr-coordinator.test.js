@@ -395,6 +395,24 @@ test('continuous interval remains scheduled after accepted subtitles', async () 
   coordinator.stop();
 });
 
+test('continuous polling skips screen copies during slow recognition and resumes on the next tick', async () => {
+  let finish, captured = 0;
+  const { coordinator, scheduler } = createCoordinator({
+    captureFrame: async () => ++captured === 1 ? { id: 1, capturedAt: 0 } : null,
+    recognizeFrame: () => new Promise(resolve => { finish = resolve; })
+  });
+  await coordinator.start();
+  scheduler.runNext();
+  scheduler.runNext();
+  assert.equal(captured, 1);
+  finish({ text: '', confidence: 90 });
+  await new Promise(resolve => setImmediate(resolve));
+  scheduler.runNext();
+  assert.equal(captured, 2);
+  coordinator.stop();
+  assert.equal(scheduler.pendingCount(), 0);
+});
+
 test('a moving background does not starve completed OCR while a newer frame waits', async () => {
   let finishFirst, finishSecond, captured = 0;
   const { coordinator, output } = createCoordinator({

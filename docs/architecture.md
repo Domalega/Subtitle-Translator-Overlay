@@ -47,7 +47,7 @@ These modules do not require Electron and can be tested with `node:test`.
 
 ## Screen OCR Flow
 
-1. The user selects a manual OCR area or starts automatic subtitle-area detection. Manual selection takes priority; automatic tracking can reacquire and adapt its area.
+1. Start translation uses a saved manual area or automatically searches the primary screen. Find automatically switches a manual configuration back to search. Only local OCR-confirmed candidates start tracking. Stop and manual selection invalidate pending detection requests.
 2. `src/renderer/capture/select.html` sends `complete-ocr-area` through preload.
 3. Main stores the selected OCR area and broadcasts `ocr-area-changed`.
 4. The main overlay enables one-shot read and continuous translation behavior through `ScreenOcrCoordinator`.

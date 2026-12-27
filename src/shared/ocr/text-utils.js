@@ -25,6 +25,34 @@
       .toLowerCase();
   }
 
+  // The English model can read other scripts and desktop chrome as confident
+  // Latin text. Look for clusters of broken words, not just a letter count.
+  function hasOcrNoise(text) {
+    const tokens = text.match(/[a-z0-9]+(?:['’][a-z]+)*/gi) || [];
+    if (/^\s*(?:(?:HP|MP|XP|FPS|GPU|CPU|RAM|LVL|PING)\s*:?\s*\d+(?:\s*[/.-]\s*\d+)?\s*(?:%|ms|MB|GB)?\s*)+$/i.test(text)) return true;
+    if (/^\s*\d{1,2}:\d\d(?:\s*(?:am|pm))?(?:\s+\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4})?\s*$/i.test(text)) return true;
+    let broken = 0, singles = 0, numbers = 0, words = 0, innerCapitals = 0;
+    for (const token of tokens) {
+      if (/^\d+$/.test(token)) { numbers++; continue; }
+      if (token.length === 1) {
+        if (!/^[ai]$/i.test(token)) singles++;
+        continue;
+      }
+      words++;
+      if (token.length > 4 && /[a-z][A-Z][a-z]/.test(token)) innerCapitals++;
+      const mixedCase = /[a-z][A-Z]{2,}[a-z]|[A-Z]{2}[a-z]+[A-Z]|[a-z][A-Z].*[a-z][A-Z]/.test(token);
+      const embeddedDigit = /[a-z]{2}\d+[a-z]{2}/i.test(token);
+      const noVowel = token.length >= 5 && !/[aeiouy]/i.test(token);
+      if (mixedCase || embeddedDigit || noVowel) broken++;
+    }
+    const clutter = (text.match(/[@©®=|<>_~]/g) || []).length;
+    if (innerCapitals >= 2 && innerCapitals * 2 >= words && !/\b(the|is|it|you|to|of|and|in|my|for)\b/i.test(text)) return true;
+    if (numbers >= 4 && (clutter >= 2 || singles >= 3 || broken >= 2)) return true;
+    if (broken >= 2 && (broken * 3 >= words || singles >= 2)) return true;
+    if (singles >= 3 && singles >= words && !/\b(?:the|is|it|you|to|of|and|in)\b/i.test(text)) return true;
+    return words <= 2 && /\b([a-z]{2,4})\1\1[a-z]*\b/i.test(text) && !/\b(?:ha|he|ho){3,}\b/i.test(text);
+  }
+
   function isLikelySubtitle(text) {
     if (!text || text.length < 2 || text.length > 180) return false;
     if (!/[a-zA-Z]/.test(text)) return false;
@@ -91,6 +119,7 @@
   }
 
   return {
+    hasOcrNoise,
     cleanScreenOcrText,
     normalizeOcrText,
     isLikelySubtitle,

@@ -7,10 +7,10 @@ A Windows app that reads English text from your screen and shows translations in
 ## How to use
 
 1. Download and run the portable `.exe` — no installation required.
-2. Select **Choose subtitle area** and drag around the English subtitles.
-3. Click **Start translation**. Use **Stop translation** to pause.
+2. Click **Start translation**. With no saved area, the app looks for English subtitles on the primary display and waits between lines.
+3. Use **Select manually** for unusual layouts. With a saved rectangle, click **Find automatically** to return to automatic search. **Stop translation** cancels the search.
 4. Choose your language in **Settings → Translation** and where translations appear in **Settings → Display**.
-5. Click **Translate once** or press **Ctrl+Shift+T** to translate any selection. **Resume translation** returns to the running subtitle session.
+5. Click **… → Translate once** or press **Ctrl+Shift+T** to translate any selection. **Resume translation** returns to the running subtitle session.
 
 Copy and edit actions appear beside the result. Expand **Original · English** to read the source or select a word to save it. Open **… → Dictionary** to search and review saved words.
 

@@ -22,7 +22,7 @@ contextBridge.exposeInMainWorld('overlayApi', {
   dictionaryDelete: (id) => ipcRenderer.invoke('dictionary-delete', id),
   getContextSentences: (word, targetLanguage) => ipcRenderer.invoke('get-context-sentences', word, targetLanguage),
   exportDictionary: (entries, format) => ipcRenderer.invoke('export-dictionary', entries, format),
-  setContinuousOcr: running => ipcRenderer.invoke('set-continuous-ocr', running === true),
+  setContinuousOcr: (running, search) => ipcRenderer.invoke('set-continuous-ocr', running === true, search === true),
   captureScreenSubtitleFrame: (captureMode) => ipcRenderer.invoke('capture-screen-subtitle-frame', captureMode === 'manual' ? 'manual' : 'automatic'),
   recognizeScreenSubtitleFrame: frame => ipcRenderer.invoke('recognize-screen-subtitle-frame', {
     id: Number(frame?.id), generation: Number(frame?.generation), areaRevision: Number(frame?.areaRevision)
@@ -35,7 +35,7 @@ contextBridge.exposeInMainWorld('overlayApi', {
   findSubtitleArea: () => ipcRenderer.invoke('find-subtitle-area'),
   useDetectedSubtitleArea: () => ipcRenderer.invoke('use-detected-subtitle-area'),
   stopAutoTracking: () => ipcRenderer.invoke('stop-auto-tracking'),
-  selectOcrArea: () => ipcRenderer.invoke('select-ocr-area'),
+  selectOcrArea: (start = false) => ipcRenderer.invoke('select-ocr-area', start === true),
   completeOcrArea: (area) => ipcRenderer.invoke('complete-ocr-area', area),
   cancelOcrArea: () => ipcRenderer.invoke('cancel-ocr-area'),
   restoreWindow: () => ipcRenderer.invoke('restore-window'),

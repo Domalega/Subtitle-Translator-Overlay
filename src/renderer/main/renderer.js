@@ -28,6 +28,7 @@ let isRunning = false;
 let tickHandle = null;
 let isOcrRunning = false;
 let hasOcrArea = false;
+let automaticArea = false;
 const CANDIDATE_TIMEOUT_MS = 180;
 const EMPTY_FRAME_THRESHOLD = 3;
 const HOLD_CLEAR_MS = 1200;
@@ -217,12 +218,12 @@ const outputRouter = new OutputRouter({ mainOutput: mainPanelOutput, nearSourceO
 const screenOcrCoordinator = new ScreenOcrCoordinator({
   output: outputRouter,
   stabilizer: new SubtitleStabilizer({ emptyFrameThreshold: EMPTY_FRAME_THRESHOLD }),
-  captureFrame: (_generation, options) => window.overlayApi.captureScreenSubtitleFrame(options?.captureMode),
+  captureFrame: (_generation, options) => hasOcrArea ? window.overlayApi.captureScreenSubtitleFrame(options?.captureMode) : null,
   recognizeFrame: (frame) => window.overlayApi.recognizeScreenSubtitleFrame(frame),
   translate: (text, options) => translate(text, options),
-  hasOcrArea: () => hasOcrArea,
+  hasOcrArea: () => hasOcrArea || isOcrRunning,
   onRunningChange: (running) => {
-    window.overlayApi.setContinuousOcr(running).catch(error => notify(error.message));
+    window.overlayApi.setContinuousOcr(running, running && !hasOcrArea).catch(error => notify(error.message));
     if (running) setRunning(false);
     isOcrRunning = running;
     updateControls();
@@ -240,7 +241,6 @@ const screenOcrCoordinator = new ScreenOcrCoordinator({
 
 playPauseButton.addEventListener('click', () => {
   if (capturePending || editing) return;
-  if (!hasOcrArea) { chooseArea(); return; }
   if (isGameMode) { resumeSubtitles().catch(error=>notify(error.message)); return; }
   if (isOcrRunning) screenOcrCoordinator.stop(window.I18n.t("stopped"));
   else { notify(''); screenOcrCoordinator.start(); }
@@ -334,8 +334,8 @@ function updateControls() {
   const hasOriginal = Boolean(englishTextElement.textContent.trim());
   const hasTranslation = Boolean(russianTextElement.textContent.trim());
   const showResult = editing || hasOriginal || hasTranslation;
-  const resume = hasOcrArea && resumeAfterManual && !capturePending && !editing;
-  const mode = isOcrRunning ? 'stop' : hasOcrArea ? 'play' : 'area';
+  const resume = resumeAfterManual && !capturePending && !editing;
+  const mode = isOcrRunning ? 'stop' : 'play';
   const t = window.I18n.t;
 
   panel.dataset.mode = mode;
@@ -345,21 +345,33 @@ function updateControls() {
   document.querySelector('.results').hidden = !showResult;
   if (!showResult) {
     document.getElementById('areaStatus').textContent = t(capturePending ? 'translate.an.area'
-      : isOcrRunning ? 'watching.for.subtitles' : hasOcrArea ? 'subtitle.area.selected' : 'translate.what.you.watch');
+      : isOcrRunning ? 'watching.for.subtitles' : hasOcrArea ? 'subtitle.area.selected' : 'search.title');
     document.getElementById('welcomeHint').textContent = t(capturePending ? 'capture.hint'
-      : isOcrRunning ? 'listening.hint' : hasOcrArea ? 'ready.hint' : 'choose.the.english.subtitle.area.then.start.translating.into.russ');
+      : isOcrRunning && !hasOcrArea ? 'search.wait' : isOcrRunning ? 'listening.hint' : hasOcrArea ? 'ready.hint' : 'search.hint');
   }
   document.getElementById('resultState').textContent = t(editing ? 'edit.original'
     : isOcrRunning ? 'translation.live' : resume ? 'translation.paused' : 'translation');
   playPauseButton.hidden = editing || resume;
   playPauseButton.disabled = capturePending || editing;
   document.getElementById('playLabel').textContent = t(isOcrRunning ? 'stop.translation'
-    : hasOcrArea ? 'start.translation' : 'choose.subtitle.area');
+    : 'start.translation');
   document.getElementById('resumeTranslation').hidden = !resume;
   captureButton.hidden = editing;
   captureButton.disabled = capturePending;
-  document.getElementById('selectOcrArea').hidden = !hasOcrArea || editing;
-  document.getElementById('selectOcrArea').disabled = capturePending;
+  const menu = document.querySelector('#moreMenu > div');
+  const toolbar = document.querySelector('.toolbar');
+  if (captureButton.parentElement !== menu) menu.prepend(captureButton);
+  const manual = document.getElementById('selectOcrArea');
+  const search = document.getElementById('autoSearch');
+  const saved = hasOcrArea && !automaticArea;
+  const visible = saved ? search : manual;
+  const extra = saved ? manual : search;
+  if (extra.parentElement !== menu) menu.prepend(extra);
+  if (visible.parentElement !== toolbar) toolbar.append(visible);
+  manual.querySelector('span').textContent = t(saved ? 'change.area' : 'search.manual');
+  manual.hidden = editing;
+  search.hidden = editing || !hasOcrArea;
+  manual.disabled = search.disabled = capturePending;
   ocrOnceButton.hidden = !hasOcrArea;
   ocrOnceButton.disabled = capturePending || editing || isGameMode;
   document.getElementById('copyTranslation').hidden = editing || !hasTranslation || russianTextElement.textContent === t('translating');
@@ -370,13 +382,13 @@ function updateControls() {
   retranslateButton.hidden = !editing;
   document.getElementById('cancelEdit').hidden = !editing;
 }
-async function chooseArea() { try { await window.overlayApi.selectOcrArea(); } catch(error) { notify(window.I18n.t("could.not.select.area")+error.message); } }
+async function chooseArea(start=false) { try { await window.overlayApi.selectOcrArea(start===true); } catch(error) { notify(window.I18n.t("could.not.select.area")+error.message); } }
 async function resumeSubtitles() {
   manualTranslationRequestId++;
   await window.overlayApi.setGameModeEnabled(false);
   isGameMode = false; resumeAfterManual = false; outputRouter.setGameMode(false);
   notify('');
-  if (hasOcrArea) screenOcrCoordinator.start(); else chooseArea();
+  screenOcrCoordinator.start();
   updateControls();
 }
 async function beginCapture() {
@@ -405,7 +417,16 @@ window.overlayApi.onCaptureResult(async data => {
   statusElement.textContent = resumeAfterManual ? window.I18n.t("subtitles.paused.while.you.view.this.result") : window.I18n.t("ready");
   updateControls();
 });
-document.getElementById('selectOcrArea').addEventListener('click', chooseArea);
+document.getElementById('selectOcrArea').addEventListener('click', () => chooseArea(!hasOcrArea));
+document.getElementById('autoSearch').addEventListener('click', () => {
+  if (editing || capturePending) return;
+  if (isOcrRunning) screenOcrCoordinator.stop('');
+  hasOcrArea = false;
+  automaticArea = false;
+  outputRouter.clear();
+  if (isGameMode) resumeSubtitles().catch(error=>notify(error.message));
+  else { notify(''); screenOcrCoordinator.start(); }
+});
 document.getElementById('resumeTranslation').addEventListener('click', () => resumeSubtitles().catch(error=>notify(error.message)));
 document.getElementById('editOriginal').addEventListener('click', () => {
   if(!englishTextElement.textContent.trim()) return;
@@ -464,13 +485,22 @@ window.overlayApi.onOcrProgress((event) => {
   }
 });
 
-window.overlayApi.onOcrAreaChanged((area) => {
+window.overlayApi.onOcrAreaChanged((area, start, source) => {
   const wasRunning = isOcrRunning;
-  screenOcrCoordinator.stop('');
+  const waiting = !hasOcrArea && wasRunning;
+  automaticArea = source === 'automatic';
   hasOcrArea = Boolean(area && Number.isFinite(area.width) && Number.isFinite(area.height) && area.width > 0 && area.height > 0);
+  if (automaticArea && waiting && hasOcrArea) {
+    updateControls();
+    return;
+  }
+  screenOcrCoordinator.stop('');
   statusElement.textContent = hasOcrArea ? window.I18n.t("ready.to.translate") : window.I18n.t("choose.a.subtitle.area.to.begin");
   updateControls();
-  if (wasRunning && hasOcrArea && !isGameMode) screenOcrCoordinator.start();
+  if (wasRunning && (hasOcrArea || automaticArea) && !isGameMode) screenOcrCoordinator.start();
+  else if (start === true && hasOcrArea && !editing && !capturePending) {
+    resumeSubtitles().catch(error => notify(error.message));
+  }
 });
 
 document.addEventListener('keydown',event=>{if(event.key==='Escape' && editing){event.preventDefault();document.getElementById('cancelEdit').click();}});

@@ -6,6 +6,11 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function() {
   return {
   "ru": {
+    "search.title": "Автопоиск субтитров",
+    "search.hint": "Нажмите «Начать перевод» и включите английские субтитры в игре или видео на основном экране.",
+    "search.wait": "Жду английские субтитры на основном экране. Если они уже видны, можно указать область вручную.",
+    "search.manual": "Указать вручную",
+    "search.auto": "Найти автоматически",
     "ready.hint": "Запустите перевод, и новые реплики будут появляться здесь автоматически.",
     "listening.hint": "Как только в выделенной области появится английский текст, здесь будет перевод.",
     "translation.live": "Идёт перевод",
@@ -200,6 +205,11 @@
     "translation.language.hint": "При смене языка интерфейса меняется и язык перевода. Английский показывает исходный текст."
   },
   "zh": {
+    "search.title": "自动查找字幕",
+    "search.hint": "开始翻译后，在主屏幕的游戏或视频中开启英文字幕。",
+    "search.wait": "正在等待英文字幕。如果已经显示，可以手动选择区域。",
+    "search.manual": "手动选择",
+    "search.auto": "自动查找",
     "ready.hint": "开始翻译后，每句新字幕会自动显示在这里。",
     "listening.hint": "检测到英文后，译文会自动显示在这里。",
     "translation.live": "实时翻译",
@@ -394,6 +404,11 @@
     "translation.language.hint": "更改界面语言也会更改翻译语言。选择英语将显示原文。"
   },
   "hi": {
+    "search.title": "स्वचालित उपशीर्षक खोज",
+    "search.hint": "अनुवाद शुरू करें और मुख्य स्क्रीन पर गेम या वीडियो में अंग्रेज़ी उपशीर्षक चालू करें।",
+    "search.wait": "अंग्रेज़ी उपशीर्षक की प्रतीक्षा है। यदि वे दिख रहे हैं तो क्षेत्र स्वयं चुनें।",
+    "search.manual": "स्वयं चुनें",
+    "search.auto": "अपने आप खोजें",
     "ready.hint": "अनुवाद शुरू करें। हर नई पंक्ति अपने आप यहाँ दिखेगी।",
     "listening.hint": "अंग्रेज़ी पाठ मिलते ही यहाँ अनुवाद दिखेगा।",
     "translation.live": "लाइव अनुवाद",
@@ -588,6 +603,11 @@
     "translation.language.hint": "इंटरफ़ेस की भाषा बदलने से अनुवाद की भाषा भी बदलती है। अंग्रेज़ी चुनने पर मूल पाठ दिखता है।"
   },
   "es": {
+    "search.title": "Detección de subtítulos",
+    "search.hint": "Inicia la traducción y activa los subtítulos en inglés del juego o vídeo en la pantalla principal.",
+    "search.wait": "Esperando subtítulos en inglés. Si ya están visibles, puedes seleccionar el área manualmente.",
+    "search.manual": "Elegir área",
+    "search.auto": "Buscar automáticamente",
     "ready.hint": "Inicia la traducción para ver aquí cada nueva línea automáticamente.",
     "listening.hint": "La traducción aparecerá aquí al detectar texto en inglés.",
     "translation.live": "Traducción en directo",

@@ -1,5 +1,10 @@
 (function(root,factory) { const messages=factory(); if(typeof module==='object'&&module.exports) module.exports=messages; if(root) root.EnglishMessages=messages; })(typeof globalThis!=='undefined'?globalThis:this,function() {
 return {
+  "search.title": "Automatic subtitles",
+  "search.hint": "Start translation and play a video or game with English subtitles on your main screen.",
+  "search.wait": "Waiting for English subtitles. If they’re already visible, try selecting the area manually.",
+  "search.manual": "Select manually",
+  "search.auto": "Find automatically",
   "ready.hint": "Start translation to see each new line here automatically.",
   "listening.hint": "The translation will appear here as soon as English text is detected.",
   "translation.live": "Live translation",

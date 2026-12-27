@@ -11,7 +11,7 @@ Help build and improve Subtitle Translator Overlay: an Electron application that
 
 ## Workspace layout
 
-- Follow the [workspace map](../README.md#workspace). Keep only project metadata, licenses, documentation entry points and the source launcher at the root alongside the established directories.
+- Follow the [workspace map](../docs/workspace.md). Keep only project metadata, licenses, documentation entry points and the source launcher at the root alongside the established directories.
 - Put application code in `src/`, including C# in `src/native/`. Keep OCR inputs in `resources/ocr/`, automation in `scripts/`, tests and fixtures in `test/`, documentation in `docs/`, dated reports in `docs/reports/` and version plans in `docs/releases/`.
 - Write generated output under `artifacts/` only. Use `runtime/` for local runtime dependencies, `cache/` for preparation downloads, `build/` for packaging intermediates, `packages/` for distributable ZIPs and `coverage/` for test coverage. Do not recreate root `out/`, `dist/` or `coverage/`.
 - Keep the working portable app in `release/`. Preserve `release/data/`, optional weights and partial downloads. Never use this folder for experiments or as the source of a distribution ZIP.
@@ -48,7 +48,7 @@ Help build and improve Subtitle Translator Overlay: an Electron application that
 
 ## Documentation map
 
-- [README](../README.md): setup, features, commands and limitations.
+- Keep the [README](../README.md) short and in English. Preserve the four sections for usage, tools, source setup and licensing. Keep detailed instructions in the [user guide](../docs/guide.md) and [workspace map](../docs/workspace.md).
 - [Architecture](../docs/architecture.md): process boundaries and runtime flows.
 - [Stage-1 audit](../docs/reports/audit-stage-1.md): historical correctness and test audit.
 - [OCR 0.2.2 report](../docs/reports/ocr-quality-0.2.2.md): demonstrated sample defect, correction and validation boundaries.

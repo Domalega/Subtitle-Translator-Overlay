@@ -52,8 +52,14 @@
     showTranslation(translatedText, sourceText) {
       if (typeof sourceText === 'string') this.lastRecognizedText = sourceText;
       if (typeof translatedText === 'string' && translatedText.trim()) { this.lastTranslation = translatedText; this.lastTranslationSource = sourceText || this.lastRecognizedText; this.overlayVisible = true; }
+      // In English-only mode the overlay uses the source until the reading arrives.
+      const englishOnly = translatedText === '' && sourceText;
+      if (englishOnly) {
+        this.lastTranslation = this.lastTranslationSource = sourceText;
+        this.overlayVisible = true;
+      }
       this.mainOutput.showTranslation(translatedText, sourceText);
-      if (this.shouldUseOverlay()) this.nearSourceOutput.showTranslation(translatedText, sourceText || this.lastRecognizedText);
+      if (this.shouldUseOverlay()) this.nearSourceOutput.showTranslation(englishOnly || translatedText, sourceText || this.lastRecognizedText);
       if (typeof process !== 'undefined' && process.env?.OCR_DEBUG === '1') console.debug('[OCR] output routed', { panel: this.shouldUsePanel(), overlay: this.shouldUseOverlay(), textLength: String(translatedText || '').length });
     }
 

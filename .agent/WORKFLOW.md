@@ -9,6 +9,15 @@ Help build and improve Subtitle Translator Overlay: an Electron application that
 - Inspect the working tree and preserve existing user changes. Do not revert, delete, commit or publish unrelated work.
 - Keep current limitations explicit: primary-monitor orientation, sample-dependent OCR quality, and manual acceptance for live playback and OS behavior.
 
+## Workspace layout
+
+- Follow the [workspace map](../README.md#workspace). Keep only project metadata, licenses, documentation entry points and the source launcher at the root alongside the established directories.
+- Put application code in `src/`, including C# in `src/native/`. Keep OCR inputs in `resources/ocr/`, automation in `scripts/`, tests and fixtures in `test/`, documentation in `docs/`, dated reports in `docs/reports/` and version plans in `docs/releases/`.
+- Write generated output under `artifacts/` only. Use `runtime/` for local runtime dependencies, `cache/` for preparation downloads, `build/` for packaging intermediates, `packages/` for distributable ZIPs and `coverage/` for test coverage. Do not recreate root `out/`, `dist/` or `coverage/`.
+- Keep the working portable app in `release/`. Preserve `release/data/`, optional weights and partial downloads. Never use this folder for experiments or as the source of a distribution ZIP.
+- Use `.agent/tmp/<task>/` for scratch work and screenshots, `.agent/logs/<task>/` for logs and `.archive/builds/` for retired local builds. Keep them out of Git.
+- When changing the layout, update the map, producers, consumers, ignore rules and CI together. Verify the affected paths.
+
 ## Request feasibility and staged prompts
 
 - Before substantial work, identify the concrete outcome, available reproduction/input, affected area and acceptance check.
@@ -41,6 +50,6 @@ Help build and improve Subtitle Translator Overlay: an Electron application that
 
 - [README](../README.md): setup, features, commands and limitations.
 - [Architecture](../docs/architecture.md): process boundaries and runtime flows.
-- [Stage-1 audit](../docs/audit-stage-1.md): historical correctness and test audit.
-- [OCR 0.2.2 report](../docs/ocr-quality-0.2.2.md): demonstrated sample defect, correction and validation boundaries.
+- [Stage-1 audit](../docs/reports/audit-stage-1.md): historical correctness and test audit.
+- [OCR 0.2.2 report](../docs/reports/ocr-quality-0.2.2.md): demonstrated sample defect, correction and validation boundaries.
 - [OCR fixtures](../test/fixtures/README.md): synthetic inputs and expected recognition.

@@ -14,6 +14,7 @@ if (!tests.length) throw new Error('No unit tests found');
 const coverage = process.argv.includes('--coverage');
 const args = coverage ? [
   path.join(root, 'node_modules/c8/bin/c8.js'), '--all', '--include=src/**/*.js',
+  '--reports-dir=artifacts/coverage', '--temp-directory=artifacts/coverage/tmp',
   '--check-coverage', '--lines=90', '--branches=75', '--functions=85',
   '--reporter=text', '--reporter=html', '--reporter=json', '--reporter=json-summary',
   process.execPath, '--test', ...tests

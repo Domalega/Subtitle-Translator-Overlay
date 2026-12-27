@@ -53,7 +53,7 @@ test('one primary action at each stage, with result tools only when relevant', a
   assert.equal(h.document.activeElement.id, 'englishText');
   click(h, 'cancelEdit');
   assert.deepEqual(primary(), ['resumeTranslation']);
-  assert.equal(byId('originalDetails').open, false);
+  assert.equal(byId('originalDetails').hidden, false);
   assert.equal(byId('russianText').textContent, 'Привет');
   assert.deepEqual(h.errors, []);
 });

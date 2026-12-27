@@ -112,6 +112,50 @@ test('overlays display plain text, update styles and toggle diagnostic markers',
   candidate.events.onDeveloperSubtitleCandidateState({ visible: true });
   assert.equal(candidate.document.getElementById('candidate').hidden, false);
 });
+
+test('subtitle preview reuses saved DIP bounds, resizes and nudges before Enter', async t => {
+  const h = rendererHarness(t, 'renderer/capture/select.html', {
+    getUiSettings: async () => ({ locale: 'ru', ocrArea: { x: 120, y: 460, width: 720, height: 80 } })
+  });
+  await h.flush();
+  const box = h.document.getElementById('selection');
+  assert.equal(box.style.left, '120px');
+  assert.equal(box.style.top, '460px');
+  for (const shiftKey of [true, false]) h.window.dispatchEvent(new h.window.WheelEvent('wheel', { deltaY: -120, shiftKey }));
+  for (const key of ['ArrowRight', 'Enter', 'Enter']) h.window.dispatchEvent(new h.window.KeyboardEvent('keydown', { key }));
+  const commits = h.calls.filter(([name]) => name === 'completeOcrArea');
+  assert.equal(commits.length, 1);
+  assert.deepEqual({ ...commits[0][1] }, { x: 101, y: 455, width: 760, height: 90 });
+});
+
+for (const [file, method] of [['select', 'completeOcrArea'], ['capture-select', 'completeCaptureTranslate']]) {
+  test(file + ' click confirms the visible frame clamped to the display', async t => {
+    const h = rendererHarness(t, 'renderer/capture/' + file + '.html');
+    await h.flush();
+    const mouse = type => h.window.dispatchEvent(new h.window.MouseEvent(type, { clientX: 1023, clientY: 767 }));
+    mouse('mousemove');
+    const style = h.document.getElementById('selection').style;
+    const expected = { x: parseInt(style.left), y: parseInt(style.top), width: parseInt(style.width), height: parseInt(style.height) };
+    assert.equal(expected.x + expected.width, h.window.innerWidth);
+    assert.equal(expected.y + expected.height, h.window.innerHeight);
+    mouse('mousedown'); mouse('mouseup');
+    assert.deepEqual({ ...h.calls.find(([name]) => name === method)[1] }, expected);
+  });
+}
+
+test('first confirmed quick selection starts once and moves secondary actions into the menu', async t => {
+  const h = rendererHarness(t, 'renderer/main/index.html', { captureScreenSubtitleFrame: async () => null });
+  await h.flush();
+  click(h, 'selectOcrArea');
+  assert.ok(h.calls.some(([name, start]) => name === 'selectOcrArea' && start === true));
+  h.events.onOcrAreaChanged({ width: 320, height: 80 }, true);
+  await h.flush();
+  assert.equal(h.evaluate('isOcrRunning'), true);
+  assert.equal(h.calls.filter(([name, enabled]) => name === 'setContinuousOcr' && enabled).length, 1);
+  for (const id of ['captureTranslate','editOriginal','copyTranslation']) assert.ok(h.document.querySelector('#moreMenu #' + id));
+  click(h, 'playPause');
+  assert.equal(h.evaluate('isOcrRunning'), false);
+});
 test('developer controls handle search, applying an area, diagnostics and stopping', async t => {
   const h = rendererHarness(t, 'renderer/settings/settings.html', { findSubtitleArea: async () => ({ found: true }), useDetectedSubtitleArea: async () => ({ ok: true }), saveOcrDiagnosticSample: async () => ({ ok: true }), saveDetectionSample: async () => ({ ok: true }) }); await h.flush();
   h.events.onApplyUiSetting({ key: 'developerMode', value: true });
@@ -119,4 +163,18 @@ test('developer controls handle search, applying an area, diagnostics and stoppi
   assert.equal(h.document.getElementById('findSubtitleArea').disabled, false);
   h.events.onDeveloperStatus({ stage: 'OCR complete', trackerState: 'locked', lockedArea: { width: 500, height: 50 }, areaSource: 'automatic' });
   assert.match(h.document.getElementById('developerStatus').textContent, /locked/);
+});
+
+test('pinned area keeps its center while the cursor moves and samples stay outside the OCR region', async t=>{
+  const h = rendererHarness(t,'renderer/capture/select.html',{previewArea:async()=>({text:'Hello world.',overlap:'move'})});
+  await h.flush();
+  const box=h.document.getElementById('selection');
+  const x=box.style.left;
+  h.window.dispatchEvent(new h.window.KeyboardEvent('keydown',{code:'Space'}));
+  h.window.dispatchEvent(new h.window.MouseEvent('mousemove',{clientX:5,clientY:5}));
+  assert.equal(box.style.left,x);
+  h.window.dispatchEvent(new h.window.KeyboardEvent('keydown',{code:'KeyM'}));
+  await new Promise(resolve=>setTimeout(resolve,30));
+  assert.match(h.document.querySelector('.previewText').textContent,/Hello world/);
+  assert.equal(h.calls.find(([key])=>key==='previewArea')[2],true);
 });

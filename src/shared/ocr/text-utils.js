@@ -53,19 +53,28 @@
     return words <= 2 && /\b([a-z]{2,4})\1\1[a-z]*\b/i.test(text) && !/\b(?:ha|he|ho){3,}\b/i.test(text);
   }
 
+  function hasLetterDensity(text, minimum) {
+    const letters = (text.match(/[a-z]/gi) || []).length;
+    if (letters >= text.length * minimum) return true;
+    // Keep spoken times, dates and codes when there is a sentence around
+    // them. Bare counters and timestamps are still not dialogue.
+    return (text.match(/\b[a-z]{2,}\b/gi) || []).length >= 3
+      && /\b(?:the|is|it|you|to|of|and|in|at|on|we|are|my|for)\b/i.test(text)
+      && letters >= text.replace(/\d/g, '').length * minimum;
+  }
+
   function isLikelySubtitle(text) {
     if (!text || text.length < 2 || text.length > 180) return false;
     if (!/[a-zA-Z]/.test(text)) return false;
     if (/[&=:%]{2,}/.test(text)) return false;
-    if ((text.match(/[A-Za-z]/g) || []).length < text.length * 0.45) return false;
-    if (/\b(?:Tosapminzam|zay2o0e|FBRo|Screen OCR|Click-through)\b/i.test(text)) return false;
+    if (!hasLetterDensity(text, 0.45)) return false;
+    if (hasOcrNoise(text) || /\b(?:Tosapminzam|zay2o0e|FBRo|Screen OCR|Click-through)\b/i.test(text)) return false;
     return !/^\d{1,2}:\d{2}/.test(text);
   }
 
   function evaluateOcrResult({ text, confidence }) {
     const value = String(text || '').trim();
     const words = value.match(/[A-Za-z]+(?:['-][A-Za-z]+)*/g) || [];
-    const letters = (value.match(/[A-Za-z]/g) || []).length;
     const symbols = (value.match(/[^A-Za-z0-9\s.,!?;:'"()\-]/g) || []).length;
     const singleLetters = words.filter(word => word.length === 1 && !/^[IaA]$/.test(word)).length;
     const confidenceIsLow = Number.isFinite(confidence) && confidence < 35;
@@ -76,7 +85,7 @@
       && singleLetters / words.length < 0.5
       && !words.every(word => word.length === 1)
       && symbols <= Math.max(2, Math.floor(value.length * 0.15))
-      && letters / Math.max(1, value.length) >= 0.55
+      && hasLetterDensity(value, 0.55)
       && !confidenceIsLow
     );
     return { accepted: isValid, reason: isValid ? 'valid' : confidenceIsLow ? 'low-confidence' : 'artifact' };
@@ -85,7 +94,7 @@
   function isSimilarText(a, b) {
     if (a === b) return true;
     if (!a || !b) return false;
-    const meaningTokens = value => value.toLowerCase().match(/\b(?:no|not|never|without|cannot|can't|won't|don't|doesn't|isn't|wasn't)\b|\d+/g) || [];
+    const meaningTokens = value => value.toLowerCase().match(/\b(?:no|not|never|without|cannot|[a-z]+n['’]t)\b|\d+/g) || [];
     if (JSON.stringify(meaningTokens(a)) !== JSON.stringify(meaningTokens(b))) return false;
     const maxLen = Math.max(a.length, b.length);
     if (maxLen < 20) return false;
@@ -119,8 +128,8 @@
   }
 
   return {
-    hasOcrNoise,
     cleanScreenOcrText,
+    hasOcrNoise,
     normalizeOcrText,
     isLikelySubtitle,
     evaluateOcrResult,

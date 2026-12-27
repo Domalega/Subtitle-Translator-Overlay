@@ -63,13 +63,15 @@ button, .iconButton {
 .iconButton::-webkit-details-marker { display: none; }
 #closeWindow:hover { background: var(--danger); color: var(--background); }
 .titlebar .menu > div {
+  max-height: calc(100vh - 60px);
+  overflow: auto;
   min-width: max-content;
   top: calc(100% + 6px);
   padding: 5px;
   gap: 0;
   -webkit-app-region: no-drag;
 }
-.menu button { justify-content: flex-start; border: 0; gap: 12px; }
+.menu button { justify-content: flex-start; border: 0; gap: 12px; min-height: 31px; padding-block: 6px; color: var(--text); }
 .menu .icon { color: var(--muted); }
 .workspace {
   min-height: 0;
@@ -117,14 +119,14 @@ button, .iconButton {
   padding: 0;
   gap: 0;
 }
-.panel:not(.intro) .scene, .editing #russianText, .editing .original summary { display: none; }
+.panel:not(.intro) .scene, .editing #russianText { display: none; }
 .panel:not(.intro) .toolbar {
   width: 100%;
   border-top: 1px solid var(--border);
   background: color-mix(in srgb, var(--surface) 44%, var(--background));
   padding: 14px var(--inset);
 }
-.panel:not(.intro) #captureTranslate { margin-left: auto; }
+.panel:not(.intro) .toolbar #captureTranslate { margin-left: auto; }
 .results {
   flex: 1;
   min-height: 0;
@@ -162,15 +164,10 @@ button, .iconButton {
   font-size: calc(24px * var(--font-scale));
   font-weight: 500;
 }
-.original { margin-top: 14px; }
-.original summary {
-  font-size: 13px;
-  color: var(--muted);
-  width: fit-content;
-  padding: 5px 8px 5px 2px;
-  user-select: none;
-}
-.original .subtitleText { font-size: calc(17px * var(--font-scale)); color: var(--muted); padding: 6px 0; }
+.original .subtitleText { font-size: calc(21px * var(--font-scale)); }
+.original:has(+ #reading:not([hidden])) .subtitleText { font-size: calc(17px * var(--font-scale)); }
+#russianText { font-size: calc(18px * var(--font-scale)); color: var(--muted); font-weight: 400; margin-top: 5px; }
+.resultActions:not(:has(#addWord:not([hidden]))) { display: none; }
 .editing .original { margin: 0; padding: 4px; }
 .editing .subtitleText {
   background: var(--surface);
@@ -206,7 +203,6 @@ button, .iconButton {
   .welcome h1 { font-size: 21px; }
   .panel:not(.intro) .toolbar { padding-block: 9px; }
   .toolbar button { min-height: 36px; padding-block: 7px; }
-  .original { margin-top: 6px; }
   .subtitleText { font-size: calc(21px * var(--font-scale)); }
 }
 @media (max-height: 315px), (max-width: 810px) {

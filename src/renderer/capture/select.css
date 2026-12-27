@@ -5,11 +5,16 @@ body {
   margin: 0;
   overflow: hidden;
   cursor: crosshair;
-  background: rgba(0, 0, 0, 0.18);
+  background: rgba(0, 0, 0, 0.01);
+  user-select: none;
   font-family: Segoe UI, Arial, sans-serif;
 }
 
 .hint {
+  z-index: 1;
+  width: max-content;
+  max-width: 90vw;
+  line-height: 1.5;
   position: fixed;
   top: 20px;
   left: 50%;
@@ -21,11 +26,68 @@ body {
   font-size: 14px;
   pointer-events: none;
 }
+.hint.below { top: auto; bottom: 20px; }
 
 #selection {
   position: fixed;
   display: none;
-  border: 2px solid #22c55e;
-  background: rgba(34, 197, 94, 0.18);
-  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.34);
+  outline: 2px solid #94e5cc;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
 }
+.dimensions {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  color: #102721;
+  background: #94e5cc;
+  font: 600 12px "Segoe UI", sans-serif;
+  border-radius: 6px;
+  padding: 3px 8px;
+}
+.labelBelow .dimensions { bottom: auto; top: calc(100% + 6px); }
+
+.captureTools {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: max-content;
+  max-width: 90vw;
+  padding: 7px 18px 7px 7px;
+  background: #161a23;
+  box-shadow: 0 4px 20px #0006;
+  border: 1px solid #ffffff30;
+  border-radius: 14px;
+  z-index: 1;
+}
+.modes { display: flex; gap: 4px; pointer-events: auto; }
+.modes button {
+  border: 0;
+  border-radius: 9px;
+  padding: 8px 14px;
+  font: 600 14px "Segoe UI", sans-serif;
+  color: #cbd4e4;
+  background: transparent;
+  cursor: pointer;
+}
+.modes button:hover { background: #ffffff19; }
+.modes button[aria-pressed="true"] { background: #94e5cc; color: #102721; }
+.previewText {
+  position: fixed;
+  top: 87px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: #b7ffe6;
+  background: #10191df7;
+  padding: 9px 16px;
+  border-radius: 9px;
+  width: max-content;
+  max-width: 82vw;
+  font: 600 17px/1.35 "Segoe UI", sans-serif;
+  text-align: center;
+  pointer-events: none;
+  overflow-wrap: anywhere;
+}
+.previewText.below { top: auto; bottom: 87px; }

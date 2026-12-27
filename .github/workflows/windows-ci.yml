@@ -59,30 +59,31 @@ jobs:
         env:
           ELECTRON_RUN_AS_NODE: '1'
         run: |
-          $app = Join-Path $PWD 'dist/win-unpacked/Subtitle Translator Overlay.exe'
+          $app = Join-Path $PWD 'artifacts/build/win-unpacked/Subtitle Translator Overlay.exe'
           $smoke = Join-Path $PWD 'test/integration/packaged-ocr-smoke.js'
-          $resources = Join-Path $PWD 'dist/win-unpacked/resources'
+          $resources = Join-Path $PWD 'artifacts/build/win-unpacked/resources'
           if (!(Test-Path -LiteralPath $app)) { throw "Packaged executable missing: $app" }
           $process = Start-Process -FilePath $app -ArgumentList @('"' + $smoke + '"', '"' + $resources + '"') -NoNewWindow -Wait -PassThru
           if ($process.ExitCode -ne 0) { throw "Packaged OCR smoke failed: $($process.ExitCode)" }
 
+          $voice = Join-Path $PWD 'test/integration/voice-smoke.js'
+          $process = Start-Process -FilePath $app -ArgumentList @('"' + $voice + '"', '"' + $resources + '"') -NoNewWindow -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Packaged UK/US smoke failed: $($process.ExitCode)" }
+
       - name: Upload coverage report
-        if: ${{ !cancelled() && hashFiles('coverage/index.html') != '' }}
+        if: ${{ !cancelled() && hashFiles('artifacts/coverage/index.html') != '' }}
         uses: actions/upload-artifact@v7
         with:
           name: windows-coverage
-          path: coverage/
+          path: artifacts/coverage/
           retention-days: 14
           if-no-files-found: error
-
-      - name: Verify licenses and prepare release documents
-        run: ./scripts/prepare-release.ps1
 
       - name: Upload portable executable and license documents
         uses: actions/upload-artifact@v7
         with:
           name: windows-portable
-          path: dist/release/*
+          path: artifacts/packages/Subtitle-Translator-Overlay-*.zip
           retention-days: 14
           compression-level: 0
           if-no-files-found: error

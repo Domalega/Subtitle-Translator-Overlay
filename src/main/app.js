@@ -3,8 +3,12 @@ const fs = require('node:fs/promises');
 const fsSync = require('node:fs');
 const path = require('node:path');
 const { createWorker } = require('tesseract.js');
+const { EnglishReader } = require('./services/english-reader');
+const { ReaderDownload } = require('./services/reader-download');
 const { RegionCapture } = require('./services/region-capture');
 const { prepareSubtitleFrame } = require('./services/subtitle-image-preprocessor');
+const { prepareDialogue, dialogueRows, translateDialogue, formatDialogue, dialoguePlacement } = require('./services/dialogue');
+const { DialogueWatcher } = require('./services/dialogue-watcher');
 const { JsonFileStore } = require('./services/json-file-store');
 const { requestJson } = require('./services/request-json');
 const { cleanScreenOcrText, hasOcrNoise, evaluateOcrResult } = require('../shared/ocr/text-utils');
@@ -24,8 +28,34 @@ const { DEFAULT_UI_SETTINGS, normalizeUiSettings } = require('../shared/settings
 const { calculateNearSourceBounds } = require('../shared/output/near-source-position');
 
 const UI_SMOKE = process.env.UI_SMOKE === '1';
+const developmentRuntime = path.resolve(__dirname, '../../artifacts/runtime');
+const readerRoot = app.isPackaged ? process.resourcesPath : path.join(developmentRuntime, 'english-reader');
+const modelRoot = app.isPackaged ? process.env.PORTABLE_EXECUTABLE_DIR || path.resolve(readerRoot, '../..') : readerRoot;
+if (!UI_SMOKE && app.isPackaged && process.env.PORTABLE_EXECUTABLE_DIR) {
+  try {
+    const { prepareProfile } = require('./services/portable-profile');
+    const data = prepareProfile(modelRoot, app.getPath('userData'));
+    app.setPath('userData', data);
+    app.setPath('sessionData', data);
+  } catch (error) {
+    dialog.showErrorBox('Subtitle Translator Overlay', 'Не удалось подготовить папку data. Закройте предыдущую версию и перенесите папку приложения в доступное для записи место.\n' + error.message);
+    app.exit(1);
+  }
+}
+const { StudyVoice } = require('./services/study-voice');
+const voice = new StudyVoice(path.join(app.isPackaged ? process.resourcesPath : developmentRuntime, 'voice'));
+app.on('will-quit', () => voice.close());
+const reader = new EnglishReader(path.join(readerRoot, 'runtime'), path.join(modelRoot, 'model.gguf'));
+const modelDownload = new ReaderDownload(modelRoot,{
+  fetch: (url,options) => require('electron').net.fetch(url,options),
+  unload: () => reader.unload(),
+  notify: state => settingsWindow?.webContents.send('model-progress',state)
+});
+app.on('will-quit', () => modelDownload.pause());
+app.on('will-quit', () => reader.close());
+process.on?.('exit', () => reader.close());
 const regionCapture = process.platform === 'win32' && process.env.OCR_CAPTURE !== 'electron'
-  ? new RegionCapture(path.join(app.isPackaged ? process.resourcesPath : path.resolve(__dirname, '../../out'), 'RegionCapture.exe'))
+  ? new RegionCapture(path.join(app.isPackaged ? process.resourcesPath : developmentRuntime, 'RegionCapture.exe'))
   : null;
 if (UI_SMOKE) app.setPath('userData', process.env.UI_SMOKE_USER_DATA || path.join(require('node:os').tmpdir(), `subtitle-overlay-ui-smoke-${process.pid}`));
 if (UI_SMOKE) {
@@ -50,6 +80,11 @@ let selectionWindow;
 let settingsWindow;
 let dictionaryWindow;
 let captureWindow;
+let dialogueWindow;
+let dialogueWatcher;
+let dialogueArea;
+let dialoguePending = false;
+let dialogueShortcut = false;
 let nearSourceWindow;
 let developerManualOcrZoneWindow;
 let developerAutomaticOcrZoneWindow;
@@ -292,7 +327,12 @@ let gameOcrBusy = false;
 let gameModeEnabled = false;
 const gameTranslationCache = new Map();
 const gameDictionaryCache = new Map();
-const translationService = new TranslationService({ fetch: (...args) => fetch(...args) });
+const { SceneContext } = require('./services/context-translation');
+const sceneContext = new SceneContext();
+const translationService = new TranslationService({
+  reader: UI_SMOKE && !process.env.READER_SMOKE ? null : reader,
+  deepLKey: !UI_SMOKE && process.env.STO_USE_DEEPL === '1' ? process.env.DEEPL_AUTH_KEY : '',
+  fetch: (...args) => fetch(...args) });
 const ocrMetrics = new OcrMetrics();
 const screenOcrWorker = new OcrWorkerService({
   createWorker: createAppOcrWorker,
@@ -328,6 +368,8 @@ function dictionaryFilePath() {
   return path.join(app.getPath('userData'), 'dictionary.json');
 }
 
+const { StudyProgress } = require('./services/study-progress');
+const progress = new StudyProgress(() => path.join(app.getPath('userData'), 'progress.json'));
 const dictionaryStore = new JsonFileStore({
   filePath: dictionaryFilePath, defaults: [],
   normalize: entries => {
@@ -368,11 +410,38 @@ function physicalSize(display) {
   return { width: Math.round(display.size.width * scale), height: Math.round(display.size.height * scale) };
 }
 
+// Keep screenshots enabled. Remove the app's pixels only from local OCR buffers.
+function maskReaderWindows(data, display, size, region = { x: 0, y: 0, ...size }) {
+  let changed = false;
+  const scaleX = size.width / display.bounds.width, scaleY = size.height / display.bounds.height;
+  for (const win of [mainWindow, nearSourceWindow, settingsWindow, dictionaryWindow]) {
+    if (!win || win.isDestroyed() || !win.isVisible() || win.isMinimized()) continue;
+    const rect = win.getBounds();
+    const x = (rect.x - display.bounds.x) * scaleX - region.x;
+    const y = (rect.y - display.bounds.y) * scaleY - region.y;
+    const left = Math.max(0, Math.floor(x)), right = Math.min(region.width, Math.ceil(x + rect.width * scaleX));
+    if (left >= right) continue;
+    const bottom = Math.min(region.height, Math.ceil(y + rect.height * scaleY));
+    for (let row = Math.max(0, Math.floor(y)); row < bottom; row++) {
+      changed = true;
+      data.fill(0, 4 * (row * region.width + left), 4 * (row * region.width + right));
+    }
+  }
+  return changed;
+}
+
+function maskedScreenshot(image, display) {
+  const size = image.getSize(), data = image.toBitmap();
+  maskReaderWindows(data, display, size);
+  return { ...size, data, pixelOrder: 'bgra' };
+}
+
 async function captureScreen(display, region, strictDisplay = false) {
   const size = physicalSize(display);
   if (regionCapture && region && display.id === screen.getPrimaryDisplay().id) {
     const data = await regionCapture.read(region, size);
     if (data) {
+      maskReaderWindows(data, display, size, region);
       // Automatic tracking may inspect a guard band and then select a subregion.
       // Manual selections use the original bytes with no NativeImage round trip.
       const { x, y, width, height } = region;
@@ -388,7 +457,15 @@ async function captureScreen(display, region, strictDisplay = false) {
   }
   const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: size });
   const source = sources.find(entry => entry.display_id === String(display.id)) || (!strictDisplay && sources[0]);
-  return source ? { size: source.thumbnail.getSize(), backend: 'electron', crop: bounds => source.thumbnail.crop(bounds) } : null;
+  if (!source) return null;
+  const imageSize = source.thumbnail.getSize();
+  return { size: imageSize, backend: 'electron', crop(bounds) {
+    const crop = source.thumbnail.crop(bounds);
+    const pixels = crop.toBitmap();
+    const masked = maskReaderWindows(pixels, display, imageSize, bounds);
+    return { getSize: () => crop.getSize(), toBitmap: () => pixels,
+      toPNG: () => masked ? nativeImage.createFromBitmap(pixels, crop.getSize()).toPNG() : crop.toPNG() };
+  } };
 }
 
 function createSelectionWindow(start = false) {
@@ -412,11 +489,14 @@ function createSelectionWindow(start = false) {
     }
   });
 
+  // Exclude the transient selection frame itself from its OCR preview.
+  excludeWindowFromScreenCapture(selectionWindow);
   selectionWindow.startOnConfirm = start;
   selectionWindow.setAlwaysOnTop(true, 'screen-saver');
   selectionWindow.loadFile(path.join(__dirname, '..', 'renderer', 'capture', 'select.html'));
   selectionWindow.on('closed', () => {
     selectionWindow = null;
+    frameChangeDetector.reset();
   });
 }
 
@@ -461,7 +541,7 @@ function createToolWindow(fileName, title, width, height) {
   return toolWindow;
 }
 
-function createCaptureWindow() {
+function createCaptureWindow(dialogue = false) {
   const display = screen.getPrimaryDisplay();
   captureWindow = new BrowserWindow({
     x: display.bounds.x,
@@ -481,8 +561,11 @@ function createCaptureWindow() {
       nodeIntegration: false
     }
   });
+  excludeWindowFromScreenCapture(captureWindow);
   captureWindow.setAlwaysOnTop(true, 'screen-saver');
-  captureWindow.loadFile(path.join(__dirname, '..', 'renderer', 'capture', 'capture-select.html'));
+  captureWindow.loadFile(path.join(__dirname, '..', 'renderer', 'capture', 'capture-select.html'), {
+    query: { dialogue: dialogue ? '1' : '0', shortcut: dialogueShortcut ? '1' : '0' }
+  });
   const createdCapture = captureWindow;
   captureWindow.on('closed', () => {
     captureWindow = null;
@@ -527,7 +610,6 @@ function createNearSourceWindow() {
     }
   });
   nearSourceWindow.setAlwaysOnTop(true, 'screen-saver');
-  excludeWindowFromScreenCapture(nearSourceWindow);
   nearSourceWindow.setIgnoreMouseEvents(true);
   nearSourceWindow.loadFile(path.join(__dirname, '..', 'renderer', 'overlays', 'near-source', 'near-source-overlay.html'));
   nearSourceWindow.webContents.once('did-finish-load', sendNearSourceState);
@@ -586,31 +668,149 @@ function placeNearSourceOverlay() {
   return true;
 }
 
-async function runCaptureTranslate(area) {
+let dialogueFrame = null;
+let showRussian = true;
+function drawDialogueReading(variant = '') {
+  if (!dialogueFrame || !dialogueWindow || dialogueWindow.isDestroyed()) return;
+  dialogueFrame.variant = variant;
+  const { rows, position } = dialogueFrame;
+  const lines = variant.split('\n');
+  const output = rows.map((row, i) => {
+    const prefix = formatDialogue([row], 'text').slice(0, -row.text.length - (row.action ? 2 : 0));
+    const line = lines.length === rows.length && lines[i].startsWith(prefix) ? lines[i].slice(prefix.length) : '';
+    const reading = row.action ? line.replace(/^\*|\*$/g, '') : line;
+    return { ...row, reading: reading !== row.text ? reading : '', translation: showRussian ? row.translation : '' };
+  });
+  dialogueWindow.webContents.send('dialogue-result', output, position);
+}
+
+function closeDialogue() {
+  sceneContext.reset();
+  dialogueFrame = null;
+  if (dialogueWatcher) {
+    dialogueWatcher.stop();
+    dialogueWatcher = null;
+    translationService.abortScope('game');
+    mainWindow?.webContents.send('capture-result', dialoguePending ? { cancelled: true } : { dialogueStopped: true });
+    dialoguePending = false;
+  }
+  if (dialogueWindow && !dialogueWindow.isDestroyed()) dialogueWindow.close();
+  dialogueWindow = null;
+}
+
+async function showDialogue(area, display, rows, current) {
+  const { position, bounds } = dialoguePlacement(area, display);
+  if (!dialogueWindow || dialogueWindow.isDestroyed()) {
+    const overlay = new BrowserWindow({
+      ...bounds, transparent: true, frame: false, show: false, focusable: false, skipTaskbar: true,
+      resizable: false, webPreferences: {
+        preload: path.join(__dirname, '..', 'preload.js'), contextIsolation: true, nodeIntegration: false
+      }
+    });
+    dialogueWindow = overlay;
+    overlay.setAlwaysOnTop(true, 'screen-saver');
+    overlay.setIgnoreMouseEvents(true);
+    // Only the fallback dialogue card sits directly over the text it tracks.
+    if (position === 'paired') excludeWindowFromScreenCapture(overlay);
+    try {
+      await overlay.loadFile(path.join(__dirname, '..', 'renderer', 'overlays', 'dialogue', 'dialogue.html'));
+    } catch (error) {
+      if (!overlay.isDestroyed()) overlay.close();
+      throw error;
+    }
+  }
+  if (!current() || dialogueWindow.isDestroyed()) return;
+  dialogueFrame = { rows, position };
+  drawDialogueReading();
+  if (!UI_SMOKE) dialogueWindow.showInactive();
+}
+
+async function captureGameArea(area, display) {
+  const region = calculateCropBounds({ imageSize: physicalSize(display), displaySize: display.size, ocrArea: area });
+  const source = await captureScreen(display, region, true);
+  if (!source) throw new Error('Screen capture is unavailable');
+  const bounds = calculateCropBounds({ imageSize: source.size, displaySize: display.size, ocrArea: area });
+  return source.crop(bounds);
+}
+
+function watchDialogue(area) {
+  closeDialogue();
+  const display = screen.getPrimaryDisplay();
+  const requestId = ++gameRequestId;
+  dialoguePending = true;
+  dialogueArea = area;
+  let structured = false;
+  function publish(result) {
+    dialoguePending = false;
+    mainWindow?.webContents.send('capture-result', { dialogue: true, ...result });
+  }
+  dialogueWatcher = new DialogueWatcher({
+    capture: async () => {
+      const crop = await captureGameArea(area, display);
+      return { ...crop.getSize(), data: crop.toBitmap() };
+    },
+    clear: () => {
+      translationService.abortScope('game');
+      const visible = dialogueWindow && !dialogueWindow.isDestroyed() && dialogueWindow.isVisible();
+      dialogueFrame = null;
+      if (visible) dialogueWindow.hide();
+      if (visible || dialoguePending) publish({ waiting: true });
+    },
+    report: error => publish({ error: error.message || 'Dialogue capture failed' }),
+    read: async (bitmap, current) => {
+      const { image, imageSize } = prepareDialogue(bitmap);
+      const result = await screenOcrWorker.recognize(image, { requestId, blocks: true });
+      if (!current()) return;
+      const rows = dialogueRows({ blocks: result.data.blocks, imageSize });
+      // Once a structured dialogue has been seen, ignore stray HUD text
+      // between conversations in the same part of the screen.
+      const hasMarkers = rows.some(row => row.speaker || row.number);
+      if (!rows.length || (structured && !hasMarkers)) {
+        publish({ waiting: true });
+        return;
+      }
+      structured ||= hasMarkers;
+      let translated = rows.map(row => ({ ...row, translation: '' }));
+      if (showRussian || loadUiSettings().targetLanguage !== 'ru') {
+        try {
+          translated = await translateDialogue(rows, text => {
+            if (!current()) throw new Error('Dialogue changed');
+            return translateToSelectedLanguage(text, 'game');
+          });
+        } catch (error) {
+          if (!current()) return;
+          if (loadUiSettings().targetLanguage !== 'ru') throw error;
+          // Offline English study is still available when a provider fails.
+        }
+      }
+      if (!current()) return;
+      await showDialogue(area, display, translated, current);
+      if (current()) publish({
+        original: formatDialogue(translated, 'text'), translation: translated.some(row => row.translation) ? formatDialogue(translated, 'translation') : ''
+      });
+    }
+  });
+  return dialogueWatcher.poll();
+}
+
+async function runCaptureTranslate(area, dialogue = false) {
   if (gameOcrBusy || !gameModeEnabled || !area || ![area.x, area.y, area.width, area.height].every(Number.isFinite) || area.width <= 0 || area.height <= 0) return false;
+  if (dialogue) return watchDialogue(area);
   const requestId = ++gameRequestId;
   gameOcrBusy = true;
-
+  let text = '';
   try {
-    const display = screen.getPrimaryDisplay();
-    const region = calculateCropBounds({ imageSize: physicalSize(display), displaySize: display.size, ocrArea: area });
-    const source = await captureScreen(display, region, true);
-    if (!source) throw new Error('Screen capture is unavailable');
+    const crop = await captureGameArea(area, screen.getPrimaryDisplay());
     if (requestId !== gameRequestId || !gameModeEnabled) return false;
-
-    const cropArea = calculateCropBounds({ imageSize: source.size, displaySize: display.size, ocrArea: area });
-    const crop = source.crop(cropArea);
     const pngBuffer = crop.toPNG();
 
     const result = await gameOcrWorker.recognize(pngBuffer, { requestId });
     if (requestId !== gameRequestId || !gameModeEnabled) return false;
 
-    const text = cleanGameOcrText(result.data.text);
+    text = cleanGameOcrText(result.data.text);
     const words = extractGameWords(text);
 
-
-
-    if (!text || text.length < 3) {
+    if (!text) {
       mainWindow?.webContents.send('capture-result', { original: '', translation: '', words: [] });
       return;
     }
@@ -630,7 +830,10 @@ async function runCaptureTranslate(area) {
       words: wordEntries
     });
   } catch (error) {
-    if (requestId === gameRequestId && gameModeEnabled) mainWindow?.webContents.send('capture-result', { error: error.message || 'Capture translation failed' });
+    if (requestId === gameRequestId && gameModeEnabled) {
+      if (text && !UI_SMOKE) restoreMainWindow();
+      mainWindow?.webContents.send('capture-result', { original: text, error: error.message || 'Capture translation failed' });
+    }
     console.error('Capture translate error:', error);
   } finally {
     gameOcrBusy = false;
@@ -639,13 +842,17 @@ async function runCaptureTranslate(area) {
 
 function cleanGameOcrText(text) {
   return String(text || '')
+    .replace(/[‘’]/g, "'")
+    .replace(/[“”]/g, '"')
     .replace(/[|_{}[\]<>~`^]/g, '')
     .replace(/[^a-zA-Z0-9 .,!?'"\-:;()[\]\n]/g, ' ')
     .replace(/\n{3,}/g, '\n\n')
     .replace(/ +/g, ' ')
     .split('\n')
     .map((l) => l.trim())
-    .filter((l) => l.length >= 3 && /[a-zA-Z]{2}/.test(l))
+    .filter(line => !hasOcrNoise(line))
+    .filter((l) => /^(?:no|go|hi|ok|we|me|us|it|is|am|be|do|he|up|in|on|to|at|by|if|so|or)$/i.test(l)
+      || (l.length >= 3 && /[a-zA-Z]{2}/.test(l)))
     .join('\n')
     .trim();
 }
@@ -698,7 +905,6 @@ function createWindow() {
   });
 
   mainWindow.setAlwaysOnTop(true, 'screen-saver');
-  excludeWindowFromScreenCapture(mainWindow);
   mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'main', 'index.html'));
 
   let sizeSaveTimer;
@@ -711,6 +917,8 @@ function createWindow() {
     }, 250);
   });
   mainWindow.on('closed', () => {
+    mainWindow = null;
+    closeDialogue();
     regionCapture?.close();
     clearTimeout(sizeSaveTimer);
     subtitleDetectionRequestId += 1;
@@ -724,7 +932,6 @@ function createWindow() {
     if (developerAutomaticOcrZoneWindow && !developerAutomaticOcrZoneWindow.isDestroyed()) developerAutomaticOcrZoneWindow.close();
     if (developerSubtitleCandidateWindow && !developerSubtitleCandidateWindow.isDestroyed()) developerSubtitleCandidateWindow.close();
     nearSourceWindow = null;
-    mainWindow = null;
     globalShortcut.unregisterAll();
     screenOcrWorker.dispose().catch(() => {});
     gameOcrWorker.dispose().catch(() => {});
@@ -742,6 +949,7 @@ function createWindow() {
   });
 
   globalShortcut.register('CommandOrControl+Shift+S', () => {
+    closeDialogue();
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('stop-ocr');
       restoreMainWindow();
@@ -775,6 +983,10 @@ function createWindow() {
   updateDeveloperOcrZone(uiSettings);
   updateDeveloperSubtitleCandidateZone(uiSettings);
   registerGameHotkey(uiSettings.hotkey || 'CommandOrControl+Shift+T');
+  dialogueShortcut = globalShortcut.register('CommandOrControl+Shift+D', () => {
+    if (dialogueWatcher) closeDialogue();
+    else if (!gameOcrBusy && !captureWindow) mainWindow?.webContents.send('capture-requested', 'dialogue');
+  });
 }
 
 function restoreMainWindow() {
@@ -789,18 +1001,26 @@ function restoreMainWindow() {
 
 let translationLanguageRevision = 0;
 function invalidateTranslationLanguage() {
+  closeDialogue();
   translationLanguageRevision++;
   for (const scope of ['screen-ocr','game','manual','language-change']) translationService.abortScope(scope);
 }
-async function translateToSelectedLanguage(text, scope = null) {
+async function translateToSelectedLanguage(text, scope = null, history) {
   const revision = translationLanguageRevision;
-  const language = loadUiSettings().targetLanguage;
-  const result = language === 'en' ? String(text || '') : await translateText(text, 'en', language === 'zh' ? 'zh-CN' : language, scope);
+  const {targetLanguage:language, subtitleTranslation:mode} = loadUiSettings();
+  if (language === 'ru' && !showRussian) return '';
+  const source = String(text || '');
+  const result = language === 'ru' && source.trim()
+    ? await translationService.translate(source, 'en', 'ru', {scope,mode,context:history ?? sceneContext.next(source,scope || 'subs')})
+    : language === 'en' ? source : await translateText(text, 'en', language === 'zh' ? 'zh-CN' : language, scope);
   if (revision !== translationLanguageRevision) throw new Error('Translation language changed');
   return result;
 }
 async function translateText(text, sourceLanguage, targetLanguage, scope = null) {
   if (sourceLanguage===targetLanguage) return String(text || '');
+  if (sourceLanguage === 'en' && targetLanguage === 'ru' && loadUiSettings().subtitleTranslation === 'local') {
+    return translationService.translate(text,sourceLanguage,targetLanguage,{scope,mode:'local',context:[]});
+  }
   return translationService.translate(text, sourceLanguage, targetLanguage, scope ? { scope } : {});
 }
 
@@ -829,6 +1049,8 @@ app.whenReady().then(() => {
     }
     createWindow();
     const invalidateAutomaticArea = () => {
+      closeDialogue();
+      dialogueArea = null;
       const hadAutomatic = Boolean(automaticOcrArea) || (continuousOcr && subtitleAreaTracker.state === STATES.LOST);
       subtitleDetectionRequestId += 1;
       automaticAreaRevision += 1;
@@ -954,6 +1176,10 @@ handleIpc('set-ui-setting', async (_event, key, value) => {
   let previousTarget;
   const normalized = await uiSettingsStore.update(settings => { previousTarget=settings.targetLanguage; return { ...settings, [key]: value, ...(key === 'locale' ? {targetLanguage:value} : {}) }; });
   if (previousTarget !== normalized.targetLanguage) invalidateTranslationLanguage();
+  if (key === 'subtitleTranslation') {
+    translationLanguageRevision++;
+    for (const scope of [...translationService.controllers.keys()]) translationService.abortScope(scope);
+  }
   updateNearSourceSettings(normalized);
   if (key === 'developerMode' || key === 'theme') {
     updateDeveloperOcrZone(normalized);
@@ -971,6 +1197,28 @@ handleIpc('set-ui-setting', async (_event, key, value) => {
   return true;
 });
 
+handleIpc('app-version', () => app.getVersion());
+handleIpc('reader-model', async (event,action) => {
+  if (!settingsWindow || event.sender !== settingsWindow.webContents) throw Error('Settings only');
+  if (action === 'status' || UI_SMOKE) return modelDownload.status();
+  if (action === 'pause') { modelDownload.pause(); return; }
+  if (!['download','remove'].includes(action) || modelDownload.controller) return modelDownload.status();
+  if (action === 'remove') {
+    const i18n = require('../shared/ui/i18n');
+    i18n.setLocale(loadUiSettings().locale);
+    const result = await dialog.showMessageBox(settingsWindow,{
+      type:'question', message:i18n.t('model.confirm'), buttons:[i18n.t('cancel'),i18n.t('delete')],
+      defaultId:0, cancelId:0, noLink:true
+    });
+    if (result.response !== 1 || event.sender !== settingsWindow?.webContents) return modelDownload.status();
+  }
+  const result = await modelDownload.run(action);
+  if (!result.error && result.state === (action === 'download' ? 'ready' : 'missing')) {
+    translationService.cache.clear();
+    mainWindow?.webContents.send('model-changed');
+  }
+  return result;
+});
 handleIpc('get-ui-settings', () => loadUiSettings());
 
 handleIpc('reload-ui-settings', () => {
@@ -980,6 +1228,45 @@ handleIpc('reload-ui-settings', () => {
   settingsWindow?.webContents.send('apply-ui-settings', settings);
   dictionaryWindow?.webContents.send('apply-ui-settings', settings);
   return settings;
+});
+
+function avoidOverlap(area, display, move) {
+  if (!mainWindow?.isVisible() || mainWindow.isMinimized()) return '';
+  const box = mainWindow.getBounds(), work = display.workArea;
+  const x = area.x + display.bounds.x, y = area.y + display.bounds.y;
+  if (box.x >= x + area.width || box.y >= y + area.height ||
+      box.x + box.width <= x || box.y + box.height <= y) return '';
+  const clamp = (n, low, high) => Math.min(high, Math.max(low, n));
+  const ax = clamp(box.x, work.x, work.x + work.width - box.width);
+  const ay = clamp(box.y, work.y, work.y + work.height - box.height);
+  const free = [[ax, y - box.height - 12], [ax, y + area.height + 12],
+    [x - box.width - 12, ay], [x + area.width + 12, ay]].find(([left, top]) =>
+    left >= work.x && top >= work.y && left + box.width <= work.x + work.width && top + box.height <= work.y + work.height);
+  if (!free) return 'covered';
+  if (!move) return 'move';
+  mainWindow.setPosition(...free);
+  return '';
+}
+
+let previewBusy = false;
+handleIpc('preview-area', async (event, area, move) => {
+  const picker = BrowserWindow.fromWebContents(event.sender);
+  if (UI_SMOKE || !picker || (picker !== selectionWindow && picker !== captureWindow) ||
+      !area || ![area.x, area.y, area.width, area.height].every(Number.isInteger) ||
+      area.width < 20 || area.height < 20) return null;
+  const display = screen.getPrimaryDisplay();
+  const overlap = avoidOverlap(area, display, move === true);
+  if (previewBusy || area.width * area.height * display.scaleFactor ** 2 > 3500000) return { overlap };
+  previewBusy = true;
+  try {
+    const crop = await captureGameArea(area, display);
+    if (picker.isDestroyed()) return null;
+    const frame = prepareSubtitleFrame({ ...crop.getSize(), data: crop.toBitmap() });
+    if (frame.empty) return { text: '', overlap };
+    const { data } = await screenOcrWorker.recognize(frame.image, { requestId: 'area-preview' });
+    const text = cleanOcrText(data.text);
+    return { text: evaluateOcrResult({ text, confidence: data.confidence }).accepted ? text : '', overlap };
+  } finally { previewBusy = false; }
 });
 
 handleIpc('select-ocr-area', (event, start) => {
@@ -993,6 +1280,7 @@ handleIpc('complete-ocr-area', async (_event, area) => {
   if (area.x >= display.size.width || area.y >= display.size.height || area.x + area.width <= 0 || area.y + area.height <= 0) return null;
   area = calculateCropBounds({ imageSize: display.size, displaySize: display.size, ocrArea: area });
   const settings = await uiSettingsStore.update(settings => ({ ...settings, autoSubtitles:false, ocrArea: { x: area.x, y: area.y, width: area.width, height: area.height } }));
+  sceneContext.reset();
   manualOcrArea = {
     x: area.x * scale,
     y: area.y * scale,
@@ -1022,11 +1310,52 @@ handleIpc('cancel-ocr-area', () => {
   selectionWindow?.close();
 });
 
-handleIpc('translate', async (_event, text, scope) => {
-  return translateToSelectedLanguage(text, scope || null);
+handleIpc('translate', async (_event, text, scope, history) => {
+  const previous = scope === 'reading-history'
+    ? (Array.isArray(history) ? history.slice(-10).filter(line=>typeof line === 'string').map(line=>line.slice(-1600)) : [])
+    : undefined;
+  return translateToSelectedLanguage(text, scope || null, previous);
+});
+
+handleIpc('explain-term', (_event, input) => UI_SMOKE && !process.env.READER_SMOKE ? null : reader.explain(input || {}));
+handleIpc('open-cambridge', (_event, term) => {
+  if (typeof term !== 'string' || !/^[a-z][a-z' -]{0,79}$/i.test(term)) return false;
+  return shell.openExternal('https://dictionary.cambridge.org/dictionary/english-russian/' +
+    encodeURIComponent(term.trim().toLowerCase().replace(/ +/g,'-')));
+});
+handleIpc('speak-english', (_event, input) => voice.speak(input));
+
+handleIpc('adapt-english', async (_event, text, level, hints) => {
+  if (UI_SMOKE && !process.env.READER_SMOKE) return '';
+  if (!reader.available()) return { unavailable: true };
+  const value = await reader.adapt(text, level, loadUiSettings().personalizeEnglish ? hints : []);
+  return reader.failed ? { unavailable: true, failed: true } : value;
+});
+handleIpc('dialogue-reading', (_event, source, variant, russian) => {
+  if (showRussian && russian === false) {
+    sceneContext.reset();
+    for (const scope of ['screen-ocr', 'game', 'manual', 'reading-current', 'language-change', 'reading-history','lesson-sense','lesson-word']) translationService.abortScope(scope);
+  }
+  showRussian = russian !== false;
+  if (dialogueFrame && source === formatDialogue(dialogueFrame.rows, 'text') && typeof variant === 'string') {
+    drawDialogueReading(variant);
+  }
+});
+
+handleIpc('translate-current', async (_event, source) => {
+  if (UI_SMOKE || !showRussian || typeof source !== 'string' || !source.trim()) return '';
+  const frame = dialogueFrame;
+  const translate = text => translateToSelectedLanguage(text, 'reading-current');
+  if (!frame || formatDialogue(frame.rows, 'text') !== source) return translate(source);
+  const rows = await translateDialogue(frame.rows, translate);
+  if (!showRussian || frame !== dialogueFrame) return '';
+  frame.rows = rows;
+  drawDialogueReading(frame.variant);
+  return formatDialogue(rows, 'translation');
 });
 
 handleIpc('translate-text', async (_event, text, sourceLanguage, targetLanguage, scope) => {
+  if (!showRussian && scope === 'lesson-sense') return '';
   return translateText(text, sourceLanguage, targetLanguage, scope || null);
 });
 
@@ -1034,8 +1363,15 @@ handleIpc('get-phonetic', async (_event, word) => {
   return getEnglishPhonetic(word);
 });
 
+handleIpc('study-cards', async () => progress.list(await readDictionary(), true));
+handleIpc('study-grade', async (_event, entry, correct) => {
+  const result = await progress.grade(entry, correct);
+  mainWindow?.webContents.send('dictionary-changed');
+  dictionaryWindow?.webContents.send('dictionary-changed');
+  return result;
+});
 handleIpc('dictionary-get', async () => {
-  return readDictionary();
+  return progress.list(await readDictionary());
 });
 
 handleIpc('dictionary-add', async (_event, entry) => {
@@ -1043,22 +1379,34 @@ handleIpc('dictionary-add', async (_event, entry) => {
       (entry.russian != null && typeof entry.russian !== 'string')) throw new Error('Invalid dictionary entry');
   const english = entry.english.trim();
   const russian = (entry.russian || '').trim();
+  if (entry.senseId != null && (typeof entry.senseId !== 'string' || !/^[a-z .-]{1,60}$/.test(entry.senseId))) throw Error('Invalid sense');
   const targetLanguage = ['en','ru','zh','hi','es'].includes(entry.targetLanguage) ? entry.targetLanguage : 'ru';
   let result;
   await dictionaryStore.update(entries => {
-    const duplicate = entries.some(item => (item.english || item.sourceText || '').trim().toLowerCase() === english.toLowerCase() && (item.targetLanguage || 'ru') === targetLanguage);
+    const duplicate = entries.some(item => {
+      if ((item.targetLanguage || 'ru') !== targetLanguage) return false;
+      if (entry.senseId || item.senseId) return item.senseId === entry.senseId;
+      return (item.english || item.sourceText || '').trim().toLowerCase() === english.toLowerCase();
+    });
     if (duplicate) { result = { added: false, duplicate: true }; return entries; }
     const nextEntry = { ...entry, english, russian, targetLanguage, id: require('node:crypto').randomUUID(), addedAt: Date.now() };
     result = { added: true, entry: nextEntry };
     return [...entries, nextEntry];
   });
   if (result.added) dictionaryWindow?.webContents.send('dictionary-changed');
+  if (result.added) mainWindow?.webContents.send('dictionary-changed');
   return result;
 });
 
 handleIpc('dictionary-delete', async (_event, id) => {
   if (typeof id !== 'string' || !id) throw new Error('Invalid dictionary id');
-  await dictionaryStore.update(entries => entries.filter(entry => entry.id !== id));
+  let removed;
+  await dictionaryStore.update(entries => {
+    removed = entries.find(entry => entry.id === id);
+    return entries.filter(entry => entry.id !== id);
+  });
+  if (removed) await progress.remove(removed);
+  if (removed) mainWindow?.webContents.send('dictionary-changed');
   dictionaryWindow?.webContents.send('dictionary-changed');
   return { success: true };
 });
@@ -1160,6 +1508,7 @@ handleIpc('set-continuous-ocr', (event, running, search) => {
     manualOcrArea = manualOcrAnchorBoundsDip = null;
     stopAutomaticTracking(false);
     continuousOcr = true;
+    sceneContext.reset();
     pendingFrames.clear();
     lastRecognition = null;
     subtitleAreaTracker.dispatch('screenChanged');
@@ -1176,6 +1525,7 @@ handleIpc('set-continuous-ocr', (event, running, search) => {
     clearTimeout(subtitleDetectionRetryTimer);
     subtitleDetectionRetryTimer = null;
     if (subtitleAreaTracker.state === STATES.LOST) subtitleDetectionRequestId++;
+    sceneContext.reset();
     pendingFrames.clear();
     automaticAreaRevision++;
     lastRecognition = null;
@@ -1198,7 +1548,7 @@ handleIpc('capture-screen-subtitle-frame', async (_event, captureMode) => {
     ? (automaticCaptureSize?.width === size.width && automaticCaptureSize.height === size.height ? automaticGuardBounds(size, 8) : null)
     : calculateCropBounds({ imageSize: size, displaySize: size, ocrArea: capturedArea });
   const source = await captureScreen(display, region);
-  if (!source || revision !== automaticAreaRevision || capturedArea !== activeOcrArea()) return null;
+  if (!source || selectionWindow || revision !== automaticAreaRevision || capturedArea !== activeOcrArea()) return null;
   const captureMs = performance.now() - capturedAt;
   const imageSize = source.size;
   const cropStartedAt = performance.now();
@@ -1287,7 +1637,7 @@ handleIpc('recognize-screen-subtitle-frame', async (_event, frame) => {
       ocr: { text, confidence, durationMs: ocrMs }
     });
     if (automaticOcrArea) {
-      const event = /[a-zA-Z]{2}/.test(text) ? 'textDetected' : 'emptyFrame';
+      const event = evaluateOcrResult({ text, confidence }).accepted ? 'textDetected' : 'emptyFrame';
       subtitleTrackingMetrics.automaticEmptyFrames = event === 'emptyFrame' ? subtitleTrackingMetrics.automaticEmptyFrames + 1 : 0;
       if (subtitleTrackingMetrics.automaticEmptyFrames >= 2) automaticAreaAdapterState = {};
       const tracking = subtitleAreaTracker.dispatch(event);
@@ -1346,31 +1696,6 @@ handleIpc('open-ocr-diagnostics-folder', async () => {
     return false;
   }
 });
-
-function maskReaderWindows(data, display, size, region = { x: 0, y: 0, ...size }) {
-  let changed = false;
-  const scaleX = size.width / display.bounds.width, scaleY = size.height / display.bounds.height;
-  for (const win of [mainWindow, nearSourceWindow, settingsWindow, dictionaryWindow]) {
-    if (!win || win.isDestroyed() || !win.isVisible() || win.isMinimized()) continue;
-    const rect = win.getBounds();
-    const x = (rect.x - display.bounds.x) * scaleX - region.x;
-    const y = (rect.y - display.bounds.y) * scaleY - region.y;
-    const left = Math.max(0, Math.floor(x)), right = Math.min(region.width, Math.ceil(x + rect.width * scaleX));
-    if (left >= right) continue;
-    const bottom = Math.min(region.height, Math.ceil(y + rect.height * scaleY));
-    for (let row = Math.max(0, Math.floor(y)); row < bottom; row++) {
-      changed = true;
-      data.fill(0, 4 * (row * region.width + left), 4 * (row * region.width + right));
-    }
-  }
-  return changed;
-}
-
-function maskedScreenshot(image, display) {
-  const size = image.getSize(), data = image.toBitmap();
-  maskReaderWindows(data, display, size);
-  return { ...size, data, pixelOrder: 'bgra' };
-}
 
 async function findSubtitleArea({ tracking = false } = {}) {
   if (!tracking && loadUiSettings().developerMode !== true) return { ok: false, error: 'DEVELOPER_MODE_DISABLED' };
@@ -1557,18 +1882,22 @@ handleIpc('ocr-debug-metrics', (_event, metrics) => {
   ocrMetrics.record(metrics);
 });
 
-handleIpc('start-capture-translate', () => {
+handleIpc('start-capture-translate', (_event, mode) => {
   if (gameOcrBusy) return false;
+  closeDialogue();
   gameModeEnabled = true;
   hideNearSourceOverlay();
-  if (!captureWindow || captureWindow.isDestroyed()) createCaptureWindow();
+  if (mode === 'dialogue' && dialogueArea) {
+    void runCaptureTranslate(dialogueArea, true);
+  } else if (!captureWindow || captureWindow.isDestroyed()) createCaptureWindow(mode === 'dialogue');
   return true;
 });
 
 handleIpc('complete-capture-translate', (_event, area) => {
   if (captureWindow) captureWindow.captureCommitted = true;
+  captureWindow?.hide();
   captureWindow?.close();
-  return runCaptureTranslate(area);
+  return runCaptureTranslate(area, area?.dialogue === true);
 });
 
 handleIpc('cancel-capture-translate', () => {
@@ -1628,6 +1957,7 @@ handleIpc('set-game-setting', async (_event, key, value) => {
 });
 
 handleIpc('set-game-mode-enabled', (_event, enabled) => {
+  closeDialogue();
   gameModeEnabled = Boolean(enabled);
   gameRequestId += 1;
   translationService.abortScope('game');

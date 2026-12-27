@@ -7,7 +7,7 @@
 - Size: **4,113,088 bytes**.
 - SHA-256: `7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2`.
 - Most recent upstream change to this English file: **2017-09-14**, commit `923915d4ced2a7235221788285785a29c4a42d4a`. This is the current official file at the check date, not a model newly trained in 2026.
-- License: [Apache-2.0 from the pinned repository](https://github.com/tesseract-ocr/tessdata_fast/blob/87416418657359cb625c412a48b6e1d6d41c29bd/LICENSE), included in [licenses/Apache-2.0.txt](../../licenses/Apache-2.0.txt).
+- License: [Apache-2.0 from the pinned repository](https://github.com/tesseract-ocr/tessdata_fast/blob/87416418657359cb625c412a48b6e1d6d41c29bd/LICENSE), included in [THIRD_PARTY_NOTICES.txt](../../THIRD_PARTY_NOTICES.txt).
 - Engine: integer LSTM model, compatible with the application's OEM 1 mode.
 
 This replaces the previous 5,199,098-byte `4.0.0_best_int` model distributed by naptha/tessdata. The replacement comes directly from the Tesseract project and has no npm metadata ambiguity.

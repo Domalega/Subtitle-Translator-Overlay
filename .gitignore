@@ -1,10 +1,13 @@
 # Dependencies
 node_modules/
 
-# Generated builds and coverage
+# Current generated files and portable user data
+/artifacts/
+/release/
+
+# Earlier output paths (older checkouts)
 /dist/
 /out/
-/release/
 /coverage/
 /.nyc_output/
 

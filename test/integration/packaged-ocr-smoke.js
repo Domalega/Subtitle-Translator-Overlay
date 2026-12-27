@@ -1,6 +1,6 @@
 'use strict';
 // Run with the packaged executable and ELECTRON_RUN_AS_NODE=1.
-const { subtitleCases } = require('../helpers/subtitle-cases');
+const { subtitleCases, verifyReaderFixtures } = require('../helpers/subtitle-cases');
 const fs = require('node:fs'); const path = require('node:path'); const assert = require('node:assert/strict');
 async function main() {
   const resources = fs.realpathSync(path.resolve(process.argv[2]));
@@ -26,6 +26,10 @@ async function main() {
   try {
     const result = await service.recognize(fs.readFileSync(path.join(__dirname, '../fixtures/subtitle.png')));
     assert.match(result.data.text, /Hello world[.!]? This is a subtitle[.!]?/i);
+    const source = archive;
+    await verifyReaderFixtures(PNG, service,
+      require(path.join(source, 'src/main/services/subtitle-image-preprocessor')).prepareSubtitleFrame,
+      require(path.join(source, 'src/shared/ocr/text-utils')));
     for (const { input, fixture, expected } of subtitleCases(PNG)) {
       const recognized = await service.recognize(prepareSubtitleImage({ ...input, pixelOrder: 'rgba' }));
       assert.equal(recognized.data.text.trim().replace(/\s+/g, ' '), expected, fixture);

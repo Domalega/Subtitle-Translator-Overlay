@@ -81,7 +81,8 @@ class OcrWorkerService {
       this.activeRequest = request;
       const cancelled = new Promise((_, reject) => { this.activeCancel = () => reject(new Error('OCR worker service is disposed')); });
       try {
-        return await this.timed(Promise.race([Promise.resolve().then(() => worker.recognize(image, {}, { text: true })), cancelled]),
+        const output = request.blocks ? { text: true, blocks: true } : { text: true };
+        return await this.timed(Promise.race([Promise.resolve().then(() => worker.recognize(image, {}, output)), cancelled]),
           this.recognizeTimeoutMs, 'OCR_TIMEOUT', () => { void this.resetWorker(worker); });
       } catch (error) {
         throw error instanceof Error ? error : new Error(String(error));

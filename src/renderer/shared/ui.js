@@ -23,3 +23,71 @@
     else if(!event.shiftKey && document.activeElement===last){event.preventDefault();first?.focus();}
   });
 })();
+
+// Shared by the dictionary and the reader. Audio never leaves this device.
+window.StudyVoice = (() => {
+  let context, source, recording, revision = 0;
+  const accent = () => localStorage.getItem('voice-accent') === 'UK' ? 'UK' : 'US';
+  function stop() {
+    revision++;
+    window.speechSynthesis?.cancel();
+    recording?.pause();
+    recording = null;
+    source?.stop();
+    source = null;
+  }
+  async function play(text, options = {}) {
+    stop();
+    const id = revision;
+    const region = options.accent || accent();
+    if (options.accent) localStorage.setItem('voice-accent',region);
+    const slow = localStorage.getItem('voice-speed') === 'slow';
+    const male = localStorage.getItem('voice-gender') === 'male';
+    const status = options.status;
+    if (status) { status.hidden = true; status.textContent = ''; }
+    const word = text.trim().toLowerCase();
+    if (window.AudioContext && !male && region === 'UK' && ['bank','door','key'].includes(word)) {
+      try {
+        recording = new Audio('../../assets/pronunciation/En-uk-' + word + '.ogg');
+        recording.preservesPitch = true;
+        recording.playbackRate = slow ? 0.78 : 1;
+        await recording.play();
+        return;
+      } catch { if (id !== revision) return; }
+    }
+    if (window.AudioContext && window.overlayApi?.speakEnglish) {
+      try {
+        context ??= new AudioContext();
+        await context.resume();
+        if (id !== revision) return;
+        const samples = await window.overlayApi.speakEnglish({text,accent:region,slow,male,sense:options.sense});
+        if (id !== revision) return;
+        if (samples?.length) {
+          const buffer = context.createBuffer(1,samples.length,24000);
+          buffer.copyToChannel(new Float32Array(samples),0);
+          source = context.createBufferSource();
+          source.buffer = buffer;
+          source.connect(context.destination);
+          source.start();
+          return;
+        }
+      } catch { /* Use an installed voice of the same locale if available. */ }
+    }
+    if (id !== revision) return;
+    const locale = region === 'UK' ? 'en-GB' : 'en-US';
+    const synth = window.speechSynthesis;
+    const voice = synth?.getVoices?.().find(v => v.localService && v.lang.replace('_','-') === locale);
+    const available = !!synth && (!!voice || !synth.getVoices);
+    if (status) {
+      status.hidden = false;
+      status.textContent = region + (available ? ' · системный голос' : ' · произношение недоступно');
+    }
+    if (!available) return;
+    const line = new SpeechSynthesisUtterance(text);
+    if (voice) line.voice = voice;
+    line.lang = locale;
+    line.rate = slow ? 0.78 : options.rate || 1;
+    synth.speak(line);
+  }
+  return {play,stop,accent};
+})();

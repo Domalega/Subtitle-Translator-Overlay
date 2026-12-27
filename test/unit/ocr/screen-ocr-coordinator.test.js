@@ -329,6 +329,31 @@ test('ScreenOcrCoordinator confirms absence only after changed empty frame and f
   assert.equal(hideCalls, 1);
 });
 
+test('desktop OCR junk is never shown or translated and two rejected frames retire the overlay', async () => {
+  const output = createOutput();
+  let hides = 0;
+  output.hideOverlay = () => hides++;
+  const requests = [];
+  const { coordinator, scheduler } = createCoordinator({ output, translate: async text => {
+    requests.push(text); return 'Стой!';
+  } });
+  const noise = 'Mure OfHOMy NOKa3sanocs, TO y fappu NOB3SPOCNeNO NULLO B NEpBOU Cepuu, Kora OH 1@ © @ ) 119 13 13 12 G gregergerg 26.12.26';
+  coordinator.processText(noise, 98, 0, { imageChanged: true });
+  assert.equal(output.recognized, '');
+  assert.equal(scheduler.pendingCount(), 0);
+  coordinator.processText('Wait!', 92, 0, { imageChanged: true });
+  scheduler.runNext();
+  await new Promise(resolve => setImmediate(resolve));
+  coordinator.processText(noise, 90, 0, { imageChanged: true });
+  assert.equal(hides, 0);
+  coordinator.processText(noise, 91, 0, { forced: true });
+  assert.equal(hides, 1);
+  assert.equal(output.recognized, 'Wait!');
+  assert.doesNotMatch(output.status, /Mure/);
+  assert.equal(scheduler.pendingCount(), 0);
+  assert.deepEqual(requests, ['Wait!']);
+});
+
 test('unchanged and forced duplicate subtitle results do not route another translation or hide overlay', async () => {
   const scheduler = createScheduler();
   const output = createOutput(); let translations = 0; let hideCalls = 0;

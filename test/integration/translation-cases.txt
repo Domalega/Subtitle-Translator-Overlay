@@ -1,0 +1,100 @@
+We're running out of water.|У нас заканчивается вода.|заканчива|мало воды
+We've run out of water.|У нас закончилась вода.|закончилась|нет воды
+We've run out of time.|У нас закончилось время.|время (вышло|истекло|закончилось)|закончилось время
+We are running out of time.|У нас заканчивается время.|мало времени|заканчива|иссяка|исходе
+We're running out of fuel.|У нас заканчивается топливо.|заканчива|мало топлив
+We ran out of fuel.|У нас закончилось топливо.|закончилось|кончилось
+We ran out of food.|У нас закончилась еда.|закончилась|кончилась
+We have run out of money.|У нас закончились деньги.|закончились|кончились|нет денег
+We're running out of options.|У нас заканчиваются варианты.|заканчива|мало вариант|всё меньше
+We ran out of bullets.|У нас закончились патроны.|патр|пул
+Turn it down.|Сделай потише.|потише|приглуш|убав|тише|громк	The music is loud.
+Turn it down.|Откажись.|откаж|отклони	You got a job offer.
+Meet me at the bank.|Встретимся на берегу.|берег	Leave the boat by the river.
+Meet me at the bank.|Встретимся у банка.|банк|I have to deposit cash.
+It's up to you.|Решать тебе.|решать|зависит|выбор
+I'll be right back.|Я скоро вернусь.|сейчас|скоро|быстро
+Don't give up!|Не сдавайся!|не сда|не брос
+Hang in there!|Держись!|держи|не сда
+Give me a hand.|Помоги мне.|помог|подсоб
+Can you lend me a hand?|Можешь мне помочь?|помо|подсоб
+I can't figure out what's going on.|Не могу понять, что происходит.|не (могу|понима)
+We need to get out of here.|Нам нужно отсюда выбраться.|выбр|уйти|убирать|отсюда
+I have no idea what you're talking about.|Понятия не имею, о чём ты.|понятия|не знаю|не понима
+I'm on my way.|Я уже в пути.|пути|иду|еду
+I'm all ears.|Я весь внимание.|внимани|слуш
+Keep an eye on him.|Присмотри за ним.|следи|присмотр|наблюда
+Keep an eye on her.|Присмотри за ней.|следи|присмотр|наблюда
+Keep an eye on my bag.|Присмотри за моей сумкой.|сумк
+I can't make it.|У меня не получится.|не (получ|смог|могу|успе)
+Time is running out.|Время на исходе.|истека|исходе|заканчива|уходит|поджим
+You were right.|Ты был прав.|прав
+Turn right.|Поверни направо.|право
+It's been a while since I've had a roommate.|Давно у меня не было соседа по комнате.|сосед
+No way!|Ни за что!|не может|пути|ни за что|невозможно
+Wait for me.|Подожди меня.|жд|жди
+I need three more minutes.|Мне нужны ещё три минуты.|три|3
+He never told me.|Он мне не говорил.|не говор|не сказ|не рассказ
+She won't leave today.|Она сегодня не уйдёт.|сегодня
+We have no choice.|У нас нет выбора.|нет выбор|не оста
+I saw him yesterday.|Я видел его вчера.|вчера
+Give it back.|Верни это.|верн|отдай
+I used to live here.|Я раньше жил здесь.|раньше|когда-то
+I am used to living here.|Я привык здесь жить.|привык
+We need to find a way out.|Нужно найти выход.|выход
+Look after your sister.|Присмотри за сестрой.|сестр
+Look up the word.|Найди слово в словаре.|слов
+The bridge is still closed.|Мост всё ещё закрыт.|закрыт
+The show starts in 20 minutes.|Представление начнётся через 20 минут.|20
+She's been waiting for hours.|Она ждёт уже несколько часов.|час
+I've just seen the ship.|Я только что видел корабль.|только что
+You don't have to go.|Тебе необязательно уходить.|не (нужно|обязан|надо)|необязательно
+You must not go.|Тебе нельзя уходить.|нельзя|не (долж|мож)
+We barely made it.|Мы едва успели.|едва|еле|с трудом
+I'm looking forward to it.|Жду с нетерпением.|нетерпен|жду
+She broke down in tears.|Она расплакалась.|сл[её]з|запла|распла
+The car broke down.|Машина сломалась.|сломал|полом
+He passed out.|Он потерял сознание.|обморок|сознани|отключ
+Would you mind closing the door?|Не мог бы ты закрыть дверь?|закры
+How much is it?|Сколько это стоит?|сколько
+Give me a minute.|Дай мне минуту.|минут
+What if we fail?|А если у нас не получится?|если
+I cut my finger.|Я порезал палец.|палец
+Do you have a spare key?|Есть запасной ключ?|ключ
+The keys are on the desk.|Ключи на столе.|стол
+The last train has left.|Последний поезд ушёл.|поезд
+I don't think so.|Думаю, что нет.|не дума|нет
+I almost fell.|Я чуть не упал.|чуть|почти|едва
+He made up a story.|Он выдумал историю.|выдум|придум|сочин
+Can I try it on?|Можно примерить?|пример
+It is raining cats and dogs.|Льёт как из ведра.|ливень|ведра|сильн|пролив
+We're running out of money.|У нас заканчиваются деньги.|заканчива|мало денег
+They turned down my offer.|Они отклонили моё предложение.|отклон|отверг|отказ
+Please turn it down.|Сделай потише, пожалуйста.|потише|убав|громк|тише	The radio is too loud.
+The bank.|Берег реки.|берег	The river is flooding.
+The bank.|Банк.|банк|I need to deposit money.
+I'm not sure yet.|Я пока не уверен.|не уверен|не знаю
+It slipped my mind.|Я забыл.|забыл|вылете
+Don't take it personally.|Не принимай на свой счёт.|сч[её]т|близко|лично
+She has 2 tickets left.|У неё осталось 2 билета.|2
+We should have listened.|Нам стоило послушать.|стоило|следов|должны были
+I wish you were here.|Жаль, что тебя здесь нет.|жаль|хотел|мечта
+Meet Anna tomorrow.|Встреться с Анной завтра.|завтра
+I'm afraid we can't stay.|Боюсь, мы не можем остаться.|не (мож|смож)
+He let me down.|Он меня подвёл.|подв[её]л|разочаро
+Don't forget to call.|Не забудь позвонить.|не забуд
+I'll call you back.|Я перезвоню.|перезвон
+I'm about to leave.|Я собираюсь уходить.|собира|вот-вот|ухожу
+She got away with it.|Ей это сошло с рук.|рук|безнаказ
+I ran into an old friend.|Я случайно встретил старого друга.|встрет|столкнул|наткнул
+Do we have enough time?|У нас хватит времени?|хват|достаточ
+You're kidding!|Ты шутишь!|шути|прикалыва
+I owe you one.|Я твой должник.|долж|долг
+Take your time.|Не спеши.|не тороп|не спеш
+We might miss the train.|Мы можем опоздать на поезд.|можем|возможно
+I can't hear a thing.|Я ничего не слышу.|не слыш
+We have to leave by 6.|Мы должны уйти к 6.|6
+Pick me up at the airport.|Забери меня из аэропорта.|аэропорт
+I haven't seen him since May.|Я не видел его с мая.|мая
+It was worth it.|Оно того стоило.|стоило
+Leave me alone.|Оставь меня в покое.|поко|отстан|одного

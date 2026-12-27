@@ -1,6 +1,6 @@
 'use strict';
 const { PNG } = require('pngjs');
-const { subtitlePixel } = require('../../shared/ocr/subtitle-pixel');
+const { subtitlePixel, isCaptionTint } = require('../../shared/ocr/subtitle-pixel');
 
 function findTextLines(glyphs) {
   const rows = [];
@@ -37,6 +37,21 @@ function findTextLines(glyphs) {
   ));
 }
 
+// A hard white threshold loses dim words when a brighter one is present.
+// Relax it only on a predominantly dark background, never against bright sky.
+function darkCaptionBar(data) {
+  let dark = 0, peak = 0, background = 0;
+  for (let o = 1; o < data.length; o += 4) {
+    if (!data[o + 2]) continue;
+    const green = data[o];
+    if (green <= 65) { dark++; background += green; }
+    if (green > peak) peak = green;
+  }
+  if (dark < data.length / 4 * 0.8 || peak < 100) return null;
+  const floor = background / dark;
+  return { floor, cutoff: floor + (peak - floor) * 0.48, gain: 255 / (peak - floor) };
+}
+
 // Isolate aligned glyphs before OCR. Bright scenery is not text just because it
 // passes the colour threshold. Input is Electron's BGRA bitmap; output is opaque
 // dark text on white, with a small border for Tesseract's page segmentation.
@@ -44,21 +59,34 @@ function prepareSubtitleFrame({ data, width, height, pixelOrder = 'bgra' }) {
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || data?.length !== width * height * 4) throw new Error('Invalid subtitle bitmap');
   const count = width * height;
   const labels = new Int32Array(count);
+  const bar = darkCaptionBar(data);
   let foreground = 0, bright = 0;
   for (let p = 0; p < count; p++) {
     const o = p * 4, r = data[o + (pixelOrder === 'bgra' ? 2 : 0)], g = data[o + 1], b = data[o + (pixelOrder === 'bgra' ? 0 : 2)];
-    const level = data[o + 3] ? subtitlePixel(r, g, b) : 0;
+    if (!data[o + 3]) continue;
+    const level = bar && g >= bar.cutoff && isCaptionTint(r, g, b) ? 1 : subtitlePixel(r, g, b);
     labels[p] = -level;
     if (level) foreground++;
     if (level === 2) bright++;
   }
   // Only prefer the brighter mask when it actually contains a line. A
   // single bright object should not erase a dim caption elsewhere.
-  const preferBright = bright >= 24 && bright < foreground;
+  const preferBright = !bar && bright >= 24 && bright < foreground;
   let detected = detectLines(labels, width, height, preferBright ? bright : foreground, preferBright ? -2 : -1);
   if (preferBright && !detected.textLines.length && foreground - bright >= 24) {
     for (let p = 0; p < count; p++) if (labels[p] > 0) labels[p] = -2;
     detected = detectLines(labels, width, height, foreground, -1);
+  }
+  // With only a few pixels per letter, thresholding breaks stems into
+  // separate blobs. Keep the original edge intensities for small captions.
+  if (bar && count <= 400000 && detected.textLines.length &&
+      detected.textLines.every(line => line.height <= 13)) {
+    const gray = Buffer.alloc(count, 255);
+    for (let p = 0; p < count; p++) {
+      const o = p * 4;
+      if (data[o + 3]) gray[p] = 255 - Math.max(0, Math.round((data[o + 1] - bar.floor) * bar.gain));
+    }
+    return { empty: false, image: resizeMask(gray, width, height, 3) };
   }
   return renderMask(labels, width, height, detected);
 }
@@ -120,7 +148,11 @@ function renderMask(labels, width, height, { components, textLines }) {
   // screen fonts can be as troublesome to the LSTM as very small characters.
   const lineHeight = textLines.length ? Math.max(...textLines.map(l => l.height)) : 30;
   const scale = lineHeight >= 24 && lineHeight <= 36 ? 1 : Math.max(0.5, Math.min(3, 30 / lineHeight));
-  if (scale === 1) return { empty: false, image: grayscalePng(mask, maskWidth, maskHeight) };
+  return { empty: false, image: resizeMask(mask, maskWidth, maskHeight, scale) };
+}
+
+function resizeMask(mask, maskWidth, maskHeight, scale) {
+  if (scale === 1) return grayscalePng(mask, maskWidth, maskHeight);
   const w = Math.max(1, Math.round(maskWidth * scale)), h = Math.max(1, Math.round(maskHeight * scale));
   const resized = Buffer.allocUnsafe(w * h);
   for (let y = 0; y < h; y++) {
@@ -133,7 +165,7 @@ function renderMask(labels, width, height, { components, textLines }) {
         + mask[next + ix] * (1 - fx) * fy + mask[next + nx] * fx * fy);
     }
   }
-  return { empty: false, image: grayscalePng(resized, w, h) };
+  return grayscalePng(resized, w, h);
 }
 
 function grayscalePng(data, width, height) {

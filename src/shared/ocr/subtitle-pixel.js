@@ -11,4 +11,8 @@ function subtitlePixel(r, g, b) {
   return 0;
 }
 
-module.exports = { subtitlePixel };
+function isCaptionTint(r, g, b) {
+  return Math.abs(r - g) <= 55 && b <= g + 45;
+}
+
+module.exports = { subtitlePixel, isCaptionTint };

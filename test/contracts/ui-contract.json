@@ -101,7 +101,8 @@
     "html": "src/renderer/main/index.html",
     "css": [
       "../shared/ui.css",
-      "styles.css"
+      "styles.css",
+      "lesson.css"
     ],
     "js": [
       "../../shared/ui/locales/translations.js",
@@ -118,10 +119,27 @@
       "../../shared/ocr/latest-frame-queue.js",
       "../../shared/ocr/screen-ocr-coordinator.js",
       "../../shared/translation-cache.js",
+      "../../shared/word-senses.js",
+      "../../shared/learner-vocabulary.js",
+      "../../shared/english-lesson.js",
+      "scene-review.js",
+      "lesson.js",
       "renderer.js"
     ],
     "elements": {
       "moreMenu": "details",
+      "lesson": "section",
+      "openLesson": "button",
+      "lessonLevel": "select",
+      "sceneReview": "form",
+      "reviewScene": "button",
+      "reviewChoices": "div",
+      "reviewFeedback": "p",
+      "reviewAnswer": "text",
+      "readingStatus": "div",
+      "lessonStatus": "div",
+      "showRussian": "checkbox",
+      "recallAnswer": "text",
       "dictionaryOpen": "button",
       "ocrOnce": "button",
       "restoreSize": "button",
@@ -138,7 +156,7 @@
       "captureTranslate": "button",
       "selectOcrArea": "button",
       "russianText": "div",
-      "originalDetails": "details",
+      "originalDetails": "div",
       "englishText": "div",
       "copyTranslation": "button",
       "editOriginal": "button",

@@ -7,7 +7,13 @@
     <link rel="stylesheet" href="select.css">
   </head>
   <body>
-    <div class="hint" role="status" data-i18n="drag.around.the.text.you.want.to.translate.escape.cancels">Drag around the text you want to translate. Escape cancels.</div>
+    <div class="hint captureTools">
+      <div class="modes">
+        <button id="text" data-i18n="capture.text">Text</button>
+        <button id="dialogue" data-i18n="capture.dialogue">Dialogue</button>
+      </div>
+      <span id="instruction" role="status"></span>
+    </div>
     <div id="selection">
 </div>
     <script src="../../shared/ui/locales/translations.js"></script>
@@ -17,6 +23,7 @@
 </script>
 <script src="../shared/localize.js">
 </script>
+<script src="select.js"></script>
 <script src="capture-select.js">
 </script>
 

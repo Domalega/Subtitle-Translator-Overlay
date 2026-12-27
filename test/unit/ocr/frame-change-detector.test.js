@@ -38,6 +38,8 @@ test('a short caption can appear, change and disappear before the forced refresh
   assert.equal(inspect(600).imageChanged, true);
   draw(760, [20, 20, 20, 255]);
   assert.equal(inspect(800).imageChanged, true);
+  draw(760, [150, 150, 150, 255]);
+  assert.equal(inspect(900).imageChanged, true);
 });
 
 test('isolated specks and a uniform fade across the brightness threshold stay quiet', () => {

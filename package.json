@@ -1,6 +1,6 @@
 {
   "name": "subtitle-translation-overlay",
-  "version": "0.2.3",
+  "version": "1.0.0",
   "private": true,
   "license": "MIT",
   "productName": "Subtitle Translator Overlay",
@@ -17,12 +17,13 @@
     "check:js": "node scripts/check-js.js",
     "check:detection-samples": "node scripts/check-detection-samples.js",
     "verify": "npm run check:files && npm run check:licenses && npm run check:ui && npm run test:coverage && npm run test:ui && npm run test:ocr && npm run check:js && git diff --check",
-    "prebuild": "npm run verify",
-    "build": "electron-builder --win portable",
-    "dist": "electron-builder --win",
+    "build:reader": "npm run build",
+    "prebuild": "pwsh -NoProfile -File scripts/prepare-reader.ps1 && pwsh -NoProfile -File scripts/prepare-voice.ps1 && npm run verify",
+    "build": "electron-builder --win portable --config scripts/reader-builder.cjs",
+    "postbuild": "pwsh -NoProfile -File scripts/prepare-release.ps1",
+    "dist": "npm run build",
     "test:coverage": "node scripts/run-tests.js --coverage",
     "test:ocr": "node test/integration/ocr-smoke.js",
-    "predist": "npm run verify",
     "check:licenses": "node scripts/check-licenses.js"
   },
   "author": "Domalega",
@@ -30,10 +31,11 @@
     "appId": "local.subtitle.translator.overlay",
     "productName": "Subtitle Translator Overlay",
     "directories": {
-      "output": "dist"
+      "output": "artifacts/build"
     },
     "files": [
       "src/**/*",
+      "!src/native/**",
       "package.json",
       "node_modules/**/*"
     ],
@@ -46,12 +48,12 @@
       "target": [
         "portable"
       ],
-      "artifactName": "Subtitle-Translator-Overlay-${version}.${ext}",
+      "artifactName": "Subtitle Translator Overlay.build.${ext}",
       "icon": "src/assets/app.ico"
     },
     "extraResources": [
       {
-        "from": "out/RegionCapture.exe",
+        "from": "artifacts/runtime/RegionCapture.exe",
         "to": "RegionCapture.exe"
       },
       {
@@ -65,10 +67,6 @@
       {
         "from": "THIRD_PARTY_NOTICES.txt",
         "to": "THIRD_PARTY_NOTICES.txt"
-      },
-      {
-        "from": "licenses",
-        "to": "licenses"
       },
       {
         "from": "resources/ocr/README.md",

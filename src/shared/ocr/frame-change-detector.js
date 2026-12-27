@@ -1,5 +1,5 @@
 'use strict';
-const { subtitlePixel } = require('./subtitle-pixel');
+const { subtitlePixel, isCaptionTint } = require('./subtitle-pixel');
 
 // A short line can change far less than 8% of the crop's average luminance.
 // Compare a bounded sample of likely strokes, ignoring isolated flicker.
@@ -14,7 +14,9 @@ function sampleStrokes(buffer, width, height) {
       // threshold should not trigger another read of the entire rectangle.
       const green = buffer[offset + 1];
       const contrast = x >= step && green - buffer[offset - step * 4 + 1] >= 40;
-      const level = contrast && buffer[offset + 3] && subtitlePixel(buffer[offset + 2], green, buffer[offset]);
+      const red = buffer[offset + 2], blue = buffer[offset];
+      const level = contrast && buffer[offset + 3] && (subtitlePixel(red, green, blue)
+        || (green >= 100 && buffer[offset - step * 4 + 1] <= 65 && isCaptionTint(red, green, blue) ? 1 : 0));
       pixels[index++] = level;
       if (level) count++;
     }

@@ -1,51 +1,32 @@
-const selection = document.getElementById('selection');
+'use strict';
+const params = new URLSearchParams(location.search);
+const instruction = document.getElementById('instruction');
+let dialogue = params.get('dialogue') === '1';
 
-let startX = 0;
-let startY = 0;
-let isDragging = false;
-
-function updateSelection(currentX, currentY) {
-  const x = Math.min(startX, currentX);
-  const y = Math.min(startY, currentY);
-  const width = Math.abs(currentX - startX);
-  const height = Math.abs(currentY - startY);
-  selection.style.display = 'block';
-  selection.style.left = `${x}px`;
-  selection.style.top = `${y}px`;
-  selection.style.width = `${width}px`;
-  selection.style.height = `${height}px`;
+function hint() {
+  const key = params.get('shortcut') === '1' ? 'capture.dialogue.hint' : 'capture.dialogue.fallback';
+  return window.I18n.t(dialogue ? key : 'drag.around.the.text.you.want.to.translate.escape.cancels');
 }
 
-window.addEventListener('mousedown', (event) => {
-  if (event.button !== 0) return;
-  isDragging = true;
-  startX = event.clientX;
-  startY = event.clientY;
-  updateSelection(startX, startY);
-});
+function selectMode(enabled) {
+  dialogue = enabled;
+  document.getElementById('dialogue').setAttribute('aria-pressed', String(dialogue));
+  document.getElementById('text').setAttribute('aria-pressed', String(!dialogue));
+  instruction.textContent = hint();
+}
 
-window.addEventListener('mousemove', (event) => {
-  if (!isDragging) return;
-  updateSelection(event.clientX, event.clientY);
-});
-
-window.addEventListener('mouseup', (event) => {
-  if (!isDragging) return;
-  isDragging = false;
-  const x = Math.min(startX, event.clientX);
-  const y = Math.min(startY, event.clientY);
-  const width = Math.abs(event.clientX - startX);
-  const height = Math.abs(event.clientY - startY);
-  if (width < 20 || height < 20) {
-    selection.style.display = 'none';
-    document.querySelector('.hint').textContent = window.I18n.t("this.area.is.too.small.drag.a.larger.area.or.press.escape.to.canc");
-    return;
+document.querySelector('.modes').addEventListener('click', event => {
+  if (event.target.matches('button')) {
+    selectMode(event.target.id === 'dialogue');
+    event.target.blur();
   }
-  window.overlayApi.completeCaptureTranslate({ x, y, width, height });
 });
-
-window.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') window.overlayApi.cancelCaptureTranslate();
+window.addEventListener('keydown', event => {
+  if (event.code === 'KeyD' && !event.repeat && !event.ctrlKey) selectMode(!dialogue);
 });
-
-window.overlayApi.getUiSettings().then(settings => window.applyInterfaceLocale(settings.locale)).catch(() => {});
+selectMode(dialogue);
+createAreaPicker({
+  hint, instruction,
+  confirm: area => window.overlayApi.completeCaptureTranslate(dialogue ? { ...area, dialogue: true } : area),
+  cancel: () => window.overlayApi.cancelCaptureTranslate()
+});

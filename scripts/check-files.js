@@ -18,6 +18,11 @@ function readFile(filePath) {
 const packageJsonPath = path.join(rootDir, 'package.json');
 const packageJson = JSON.parse(readFile(packageJsonPath));
 
+checkFile('src/native/RegionCapture.cs', rootDir, 'Capture helper source');
+if (packageJson.build?.directories?.output !== 'artifacts/build') {
+  throw new Error('Keep electron-builder output in artifacts/build. See the README workspace map.');
+}
+
 if (packageJson.main) {
   checkFile(packageJson.main, rootDir, 'package.json main');
 }

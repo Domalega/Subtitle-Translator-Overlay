@@ -35,6 +35,10 @@ let page = 1;
 let pageSize = 1;
 let wordToDeleteId = null;
 let wordToDeleteElement = null;
+const again = document.createElement('button');
+again.textContent = 'Ещё раз';
+again.hidden = true;
+studyNextBtn.before(again);
 let studyWords = [];
 let studyIndex = 0;
 let studyTranslationShown = false;
@@ -93,14 +97,6 @@ function highlightWord(sentence, word) {
   return fragment;
 }
 
-function speakWord(word) {
-  if (!('speechSynthesis' in window)) return;
-  window.speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(word);
-  utterance.lang = 'en-US';
-  utterance.rate = 0.9;
-  window.speechSynthesis.speak(utterance);
-}
 
 function sortEntries(entries) {
   const sorted = [...entries];
@@ -162,14 +158,24 @@ async function renderDictionary() {
     const meta = document.createElement('small');
     meta.textContent = [entry.transcription, new Date(entry.addedAt).toLocaleDateString()].filter(Boolean).join(' · ');
 
+    if (entry.progress) {
+      const { stage, due, errors } = entry.progress;
+      const when = due <= Date.now() ? 'сегодня' : new Date(due).toLocaleDateString();
+      meta.textContent = [entry.transcription, stage + ' / 4', 'Повторить ' + when, errors ? 'Ошибок ' + errors : ''].filter(Boolean).join(' · ');
+    }
     const buttonContainer = document.createElement('div');
     buttonContainer.className = 'dictionaryItemButtons';
 
-    const listen = document.createElement('button');
-    listen.className = 'listenButton';
-    listen.type = 'button';
-    listen.textContent = window.I18n.t("listen");
-    listen.addEventListener('click', () => speakWord(entry.english || entry.sourceText));
+    const listen = document.createDocumentFragment();
+    for (const accent of ['UK','US']) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'listenButton';
+      button.textContent = '▷ ' + accent;
+      button.onclick = () => window.StudyVoice.play(entry.english || entry.sourceText,
+        {accent, sense:entry.senseId, status:document.getElementById('dictionaryStatus')});
+      listen.append(button);
+    }
 
     const context = document.createElement('button');
     context.className = 'contextButton';
@@ -262,6 +268,7 @@ function showStudyWord() {
 
   studyNextBtn.style.display = 'none';
   studyTranslationShown = false;
+  again.hidden = true;
 }
 
 function nextStudyWord() {
@@ -310,7 +317,9 @@ deleteConfirmModal.addEventListener('click', (e) => { if (e.target === deleteCon
 
 studyButton.addEventListener('click', async () => {
   const allEntries = await window.overlayApi.dictionaryGet().catch(error => { dictionaryNotice(error.message); return []; });
-  studyWords = sortEntries(allEntries);
+  const sorted = sortEntries(allEntries).sort((a,b) => (a.progress?.due || 0) - (b.progress?.due || 0));
+  const due = sorted.filter(card => !card.progress || card.progress.due <= Date.now());
+  studyWords = due.length ? due : sorted;
   if (studyWords.length === 0) { dictionaryNotice(window.I18n.t("add.words.before.starting.a.review")); return; }
   studyIndex = 0;
   window.Dialogs.show(studyModal);
@@ -321,16 +330,34 @@ showTranslationBtn.addEventListener('click', () => {
   const entry = studyWords[studyIndex];
   if (!entry) return;
   studyTranslationEl.textContent = entry.russian || '';
+  if (typeof entry.example === 'string' && entry.example) {
+    const example = document.createElement('p');
+    example.className = 'hint';
+    example.lang = 'en';
+    example.append(highlightWord(entry.example, entry.english));
+    studyTranslationEl.append(example);
+  }
   showTranslationBtn.style.display = 'none';
 
 
   studyNextBtn.style.display = '';
   studyTranslationShown = true;
+  again.hidden = false;
+  studyNextBtn.textContent = 'Помню';
 });
 
 
 
-studyNextBtn.addEventListener('click', nextStudyWord);
+function gradeCard(correct) {
+  if (!studyTranslationShown || !studyWords[studyIndex]) return;
+  const entry = studyWords[studyIndex];
+  studyTranslationShown = false;
+  again.hidden = true;
+  window.overlayApi.studyGrade(entry, correct).catch(error => dictionaryNotice(error.message));
+  nextStudyWord();
+}
+studyNextBtn.addEventListener('click', () => gradeCard(true));
+again.addEventListener('click', () => gradeCard(false));
 closeStudyModal.addEventListener('click', () => hideModal(studyModal));
 studyModal.addEventListener('click', (e) => { if (e.target === studyModal) hideModal(studyModal); });
 

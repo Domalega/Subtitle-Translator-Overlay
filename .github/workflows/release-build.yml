@@ -43,11 +43,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          executable="Subtitle-Translator-Overlay-${RELEASE_TAG#v}.exe"
+          executable="Subtitle-Translator-Overlay-${RELEASE_TAG#v}.zip"
           test -s "$executable"
-          test -s LICENSE
-          test -s THIRD_PARTY_NOTICES.txt
-          test -s licenses.zip
+          unzip -t "$executable"
           sha256sum "$executable" > SHA256SUMS.txt
           options=(--verify-tag --generate-notes --title "$RELEASE_TAG")
           if [[ "$RELEASE_TAG" == *-* ]]; then

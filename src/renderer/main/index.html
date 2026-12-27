@@ -6,6 +6,7 @@
 <title data-i18n="subtitle.translator">Subtitle Translator</title>
 <link rel="stylesheet" href="../shared/ui.css">
 <link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="lesson.css">
 </head>
 <body>
 <main class="app">
@@ -14,9 +15,19 @@
   <img class="brand" src="../../assets/app.png" alt="">
   <strong data-i18n="subtitle.translator">Subtitle Translator</strong>
   <div class="languages">English <svg class="icon arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-6-6 6 6-6 6"/></svg><span id="translationHeading"></span></div>
+  <div id="readingControls" lang="ru">
+    <select id="lessonLevel" aria-label="Уровень английского"></select>
+    <label title="Показывать русский перевод"><input id="showRussian" type="checkbox" aria-label="Показывать русский перевод"><span>RU</span></label>
+  </div>
+  <button id="openLesson" lang="ru" aria-controls="lesson" aria-expanded="false">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>
+    Разбор
+  </button>
   <details class="menu" id="moreMenu">
     <summary class="iconButton" data-i18n-aria-label="more.actions" data-i18n-title="more.actions"><svg class="icon more" viewBox="0 0 24 24" aria-hidden="true"><g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></g></svg></summary>
     <div>
+      <button id="editOriginal" class="textButton" data-i18n-aria-label="edit.original" data-i18n-title="edit.original"><svg class="icon edit" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 15 12-12a2 2 0 0 1 3 0l2 2a2 2 0 0 1 0 3L9 20l-6 1zM14 5l5 5"/></svg><span data-i18n="edit.original">Edit original</span></button>
+      <button id="copyTranslation" class="textButton" data-i18n-aria-label="copy.translation" data-i18n-title="copy.translation"><svg class="icon copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></svg><span data-i18n="copy.translation">Copy translation</span></button>
       <button id="dictionaryOpen"><svg class="icon book" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19V5a2 2 0 0 1 2-2h12v18H7a2 2 0 1 1 0-4h12M9 7h6"/></svg><span data-i18n="dictionary">Dictionary</span></button>
       <button id="ocrOnce"><svg class="icon read" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM9 9h6m-6 5h4"/></svg><span data-i18n="read.subtitle.area.once">Read subtitle area once</span></button>
       <button id="restoreSize"><svg class="icon restore" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18"/></svg><span data-i18n="restore.window.size">Restore window size</span></button>
@@ -37,17 +48,15 @@
     <div class="resultActions">
       <span class="state" id="resultState"></span>
       <button id="addWord" class="textButton" hidden data-i18n="add.selected.word">Add selected word</button>
-      <button id="editOriginal" class="textButton" data-i18n-aria-label="edit.original" data-i18n-title="edit.original"><svg class="icon edit" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 15 12-12a2 2 0 0 1 3 0l2 2a2 2 0 0 1 0 3L9 20l-6 1zM14 5l5 5"/></svg><span data-i18n="edit.original">Edit original</span></button>
-      <button id="copyTranslation" class="textButton" data-i18n-aria-label="copy.translation" data-i18n-title="copy.translation"><svg class="icon copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></svg><span data-i18n="copy.translation">Copy translation</span></button>
     </div>
     <div class="subtitleBox">
+      <div class="original" id="originalDetails">
+        <div id="englishText" lang="en" class="subtitleText" role="textbox" aria-readonly="true" data-i18n-aria-label="original.text"></div>
+      </div>
+      <div id="reading" hidden><span id="readingLabel"></span><span id="readingText" lang="en"></span></div>
+      <div id="readingStatus" class="readingStatus" lang="ru" hidden></div>
       <div id="russianText" class="subtitleText" dir="auto"></div>
-      <details class="original" id="originalDetails">
-        <summary data-i18n="original.english">Original · English</summary>
-        <div id="englishText" class="subtitleText" role="textbox" aria-readonly="true" data-i18n-aria-label="original.text"></div>
-      </details>
     </div>
-    <p id="overlayNotice" class="hint" hidden data-i18n="translation.is.shown.over.your.video.the.full.result.is.also.avai"></p>
   </div>
   <div class="toolbar">
     <button id="autoSearch" class="textButton" data-i18n="search.auto" hidden>Find automatically</button>
@@ -59,6 +68,95 @@
     <button id="cancelEdit" class="textButton" hidden data-i18n="cancel.editing">Cancel editing</button>
   </div>
 </div>
+<section id="lesson" lang="ru" hidden aria-label="Разбор английской реплики">
+  <div class="lessonBar">
+    <button id="lessonBack" class="textButton">← Назад</button>
+    <button id="reviewScene" class="textButton">Мини-урок</button>
+    <button id="listenReview" class="textButton">На слух</button>
+    <div class="spacer"></div>
+    <button id="previousLine" aria-label="Предыдущая реплика">‹</button>
+    <span id="lineNumber"></span>
+    <button id="nextLine" aria-label="Следующая реплика">›</button>
+  </div>
+  <form id="sceneReview" hidden>
+    <div id="reviewCount" class="hint"></div>
+    <p id="reviewSource" lang="en"></p>
+    <label id="reviewQuestion" for="reviewAnswer"></label>
+    <div id="reviewSound" class="row" hidden>
+      <button type="button" id="hearUK">▷ UK</button>
+      <button type="button" id="hearUS">▷ US</button>
+      <small id="reviewVoiceStatus" role="status" hidden></small>
+    </div>
+    <div id="reviewChoices" class="row"></div>
+    <div class="row" id="reviewInput">
+      <input id="reviewAnswer" type="text" lang="en" autocomplete="off" spellcheck="false">
+      <button type="submit" class="primary">Проверить</button>
+      <button id="reviewReveal" type="button" class="textButton">Не помню</button>
+    </div>
+    <p id="reviewFeedback" role="status"></p>
+    <button id="reviewNext" type="button" class="primary" hidden>Дальше</button>
+  </form>
+  <div class="lessonContent">
+    <div class="lessonLine">
+      <div id="lessonSource" lang="en" title="Нажми на слово или выдели фразу через Shift + щелчок"></div>
+      <div id="lessonVariant" lang="en" hidden></div>
+      <div id="lessonStatus" class="readingStatus" hidden></div>
+      <div id="lessonTranslation"><p></p></div>
+      <div class="row">
+        <button id="simplify" title="На один уровень проще для этой реплики">Проще</button>
+        <button id="listenLine" title="Слушать оригинал">▷ Оригинал</button>
+        <button id="listenVariant" hidden>▷ Вариант</button>
+        <button id="practice" class="primary">Заполнить пропуск</button>
+      </div>
+    </div>
+    <div class="lessonDetail">
+      <details id="rephrase" hidden>
+        <summary>Свой вариант</summary>
+        <p id="rephraseTask"></p>
+        <input id="rephraseInput" type="text" lang="en" aria-label="Свой вариант на английском" placeholder="Напиши по-английски">
+        <button id="comparePhrase">Сравнить с примером</button>
+        <p id="rephraseResult"></p>
+      </details>
+      <div id="lessonNotes">
+        <div id="lessonChunks" class="row"></div>
+        <div id="lessonSelection">
+          <div class="termHeader">
+            <strong id="lessonTerm" lang="en"></strong>
+            <small id="termPart"></small>
+            <div class="soundRow" role="group" aria-label="Произношение">
+              <button id="listenWord" aria-label="Британское произношение">UK</button>
+              <button id="listenUS" aria-label="Американское произношение">US</button>
+              <button id="voiceSpeed" title="Скорость речи">1×</button>
+            </div>
+          </div>
+          <small id="voiceStatus" role="status" hidden></small>
+          <p id="lessonNote" lang="en"></p>
+          <div id="termChoices" class="row"></div>
+          <div id="lessonMeaning" role="status"></div>
+          <div id="termExample" hidden>
+            <button id="playExample" lang="en"></button>
+            <div id="exampleTranslation"></div>
+          </div>
+          <div class="row termActions">
+            <button id="lookupWord">Узнать перевод</button>
+            <button id="saveTerm">＋ В словарь</button>
+            <button id="singleWord" class="textButton" hidden></button>
+            <button id="cambridge" class="textButton" title="Открыть в браузере">Cambridge ↗</button>
+          </div>
+        </div>
+      </div>
+      <form id="recall" hidden>
+        <label for="recallAnswer">Восстанови пропуск по памяти</label>
+        <input id="recallAnswer" type="text" lang="en" autocomplete="off" spellcheck="false">
+        <div class="row">
+          <button type="submit" class="primary">Проверить</button>
+          <button type="button" id="showAnswer">Показать ответ</button>
+        </div>
+        <p id="recallResult" role="status"></p>
+      </form>
+    </div>
+  </div>
+</section>
 <footer class="footer">
 <div id="status" class="status" role="status" hidden>Ready</div>
 <div id="actionStatus" class="status" role="status" hidden="">
@@ -92,6 +190,11 @@
     <script src="../../shared/ocr/screen-ocr-coordinator.js">
 </script>
     <script src="../../shared/translation-cache.js"></script>
+    <script src="../../shared/word-senses.js"></script>
+    <script src="../../shared/learner-vocabulary.js"></script>
+    <script src="../../shared/english-lesson.js"></script>
+    <script src="scene-review.js"></script>
+    <script src="lesson.js"></script>
     <script src="renderer.js">
 </script>
 

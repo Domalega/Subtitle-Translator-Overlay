@@ -13,6 +13,7 @@ const statusElement = document.getElementById('status');
 const englishTextElement = document.getElementById('englishText');
 const russianTextElement = document.getElementById('russianText');
 const panel = document.querySelector('.panel');
+const lessonPanel = window.createLessonPanel(storage, window.overlayApi, refreshReadingOverlay, toggleRussian);
 const { SubtitleStabilizer } = window.SubtitleStabilizerModule;
 const { MainPanelOutput } = window.MainPanelOutputModule;
 const { NearSourceOutput } = window.NearSourceOutputModule;
@@ -71,14 +72,16 @@ function findCueIndex(time) {
 }
 
 async function translate(text, options = {}) {
+  if (!lessonPanel.translationEnabled()) return '';
   const revision = targetLanguageRevision;
   const cacheKey = cachePrefix + targetLanguage + ':' + text;
-  const cached = options.scope ? null : translationCache.getItem(cacheKey);
+  const contextual = targetLanguage === 'ru';
+  const cached = options.scope || contextual ? null : translationCache.getItem(cacheKey);
   if (cached) return cached;
 
   const translated = await window.overlayApi.translate(text, options.scope);
   if (revision !== targetLanguageRevision) throw new Error('Translation language changed');
-  if (!options.scope) translationCache.setItem(cacheKey, translated);
+  if (!options.scope && !contextual) translationCache.setItem(cacheKey, translated);
   return translated;
 }
 
@@ -108,12 +111,15 @@ async function addSelectedWord() {
     const english = selectedIsRussian
       ? cleanSelectedWord(await window.overlayApi.translateText(selectedText, wordLanguage==='zh'?'zh-CN':wordLanguage, 'en'))
       : selectedText;
-    const russian = selectedIsRussian
-      ? selectedText
-      : cleanSelectedWord(await window.overlayApi.translateText(selectedText, 'en', wordLanguage==='zh'?'zh-CN':wordLanguage));
-    const transcription = await window.overlayApi.getPhonetic(english);
+    const example = englishTextElement.textContent.slice(0,500);
+    const hit = !selectedIsRussian && wordLanguage === 'ru' && window.WordSenses.find(example)
+      .find(entry => entry.text.toLowerCase() === english.toLowerCase() && entry.senseId);
+    const russian = selectedIsRussian ? selectedText : hit?.meaning ||
+      cleanSelectedWord(await window.overlayApi.translateText(selectedText, 'en', wordLanguage==='zh'?'zh-CN':wordLanguage));
+    const transcription = hit?.ipa?.join(' · ') || await window.overlayApi.getPhonetic(english);
     const result = await window.overlayApi.dictionaryAdd({
       sourceText: selectedText,
+      example, ...(hit ? {senseId:hit.senseId} : {}),
       english,
       russian,
       transcription,
@@ -138,16 +144,23 @@ async function showCue(index) {
   if (index === -1) {
     englishTextElement.textContent = '';
     russianTextElement.textContent = '';
+    updateControls();
     return;
   }
 
   const cue = cues[index];
   englishTextElement.textContent = cue.text;
+  pendingSource = cue.text;
   russianTextElement.textContent = window.I18n.t('translating');
+  updateControls();
 
   try {
     const translated = await translate(cue.text);
-    if (currentIndex === requestIndex && languageRevision === targetLanguageRevision) russianTextElement.textContent = translated;
+    if (currentIndex === requestIndex && languageRevision === targetLanguageRevision) {
+      russianTextElement.textContent = translated;
+      rememberLine();
+      updateControls();
+    }
   } catch (error) {
     if (currentIndex !== requestIndex || languageRevision !== targetLanguageRevision) return;
     russianTextElement.textContent = window.I18n.t("translation.unavailable");
@@ -177,11 +190,13 @@ function setRunning(nextRunning) {
 }
 
 function getCachedTranslation(normalizedKey) {
+  // The main process keys EN → RU by scene, not just the visible line.
+  if (targetLanguage === 'ru') return null;
   return translationCache.getItem('ocr-norm-' + targetLanguage + ':' + normalizedKey);
 }
 
 function setCachedTranslation(normalizedKey, translation) {
-  if (!normalizedKey || normalizedKey.length < 3 || !/[a-zA-Z]/.test(normalizedKey)) return;
+  if (targetLanguage === 'ru' || !normalizedKey || normalizedKey.length < 3 || !/[a-zA-Z]/.test(normalizedKey)) return;
   translationCache.setItem('ocr-norm-' + targetLanguage + ':' + normalizedKey, translation);
 }
 
@@ -194,11 +209,28 @@ const mainPanelOutput = new MainPanelOutput({
   russianTextElement,
   statusElement
 });
+let pendingSource = '';
+function rememberLine() {
+  pendingSource = '';
+  if (targetLanguage === 'ru') lessonPanel.remember(englishTextElement.textContent, russianTextElement.textContent);
+}
 for (const method of ['showRecognizedText','showTranslation','showTranslationPending','clear']) {
   const original=mainPanelOutput[method].bind(mainPanelOutput);
-  mainPanelOutput[method]=(...args)=>{ original(...args); updateControls(); };
+  mainPanelOutput[method]=(...args)=>{
+    original(...args);
+    if (method === 'showRecognizedText') {
+      readingRevision++;
+      pendingSource = args[0];
+    }
+    if (method === 'clear') pendingSource = '';
+    if (method === 'showTranslation' && args[1] === englishTextElement.textContent) rememberLine();
+    updateControls();
+  };
 }
-mainPanelOutput.showTranslationError=message=>notify(message || window.I18n.t('translation.failed'));
+mainPanelOutput.showTranslationError = message => {
+  if (targetLanguage === 'ru') lessonPanel.remember(englishTextElement.textContent, '');
+  notify(message || window.I18n.t('translation.failed'));
+};
 const rawStatus=mainPanelOutput.setStatus.bind(mainPanelOutput);
 mainPanelOutput.setStatus=message=>{
   const text=String(message || '');
@@ -208,19 +240,63 @@ mainPanelOutput.setStatus=message=>{
 };
 
 const nearSourceOutput = new NearSourceOutput({
-  showOverlay: (payload) => window.overlayApi.showNearSourceOverlay(payload),
+  showOverlay: ({ text }) => window.overlayApi.showNearSourceOverlay({
+    text: lessonPanel.overlayText(nearSourceOutput.lastSourceText, text)
+  }),
   hideOverlay: () => window.overlayApi.hideNearSourceOverlay(),
   clearOverlay: () => window.overlayApi.clearNearSourceOverlay(),
   updateOverlaySettings: (settings) => window.overlayApi.updateNearSourceSettings(settings)
 });
+function refreshReadingOverlay() {
+  lessonPanel.dialogueReading();
+  if (nearSourceOutput.visible && outputRouter.shouldUseOverlay() &&
+      outputRouter.lastTranslationSource === englishTextElement.textContent) {
+    nearSourceOutput.showTranslation(outputRouter.lastTranslation, outputRouter.lastTranslationSource);
+  }
+}
 const outputRouter = new OutputRouter({ mainOutput: mainPanelOutput, nearSourceOutput });
 
+outputRouter.onSubtitleAbsent = () => outputRouter.clear();
+let readingRevision = 0, hiddenTranslation;
+async function toggleRussian(enabled) {
+  const request = ++readingRevision;
+  screenOcrCoordinator.translationRequestId++;
+  const english = englishTextElement.textContent;
+  if (!enabled) {
+    hiddenTranslation = english && !pendingSource && russianTextElement.textContent ? { english, text: russianTextElement.textContent } : null;
+    if (english && !editing) {
+      if (!isGameMode && !dialogueLive && outputRouter.overlayVisible) outputRouter.showTranslation('', english);
+      else { russianTextElement.textContent = ''; rememberLine(); updateControls(); }
+    }
+    return;
+  }
+  if (!english || editing || capturePending) return;
+  pendingSource = english;
+  updateControls();
+  const valid = () => request === readingRevision && englishTextElement.textContent === english &&
+    targetLanguage === 'ru' && !editing && !capturePending && lessonPanel.translationEnabled();
+  try {
+    const translation = hiddenTranslation?.english === english ? hiddenTranslation.text : await window.overlayApi.translateCurrent(english);
+    hiddenTranslation = null;
+    if (!valid() || typeof translation !== 'string' || !translation) return;
+    if (isGameMode || dialogueLive) {
+      russianTextElement.textContent = translation;
+      rememberLine();
+      updateControls();
+    } else if (outputRouter.overlayVisible) outputRouter.showTranslation(translation, english);
+    else mainPanelOutput.showTranslation(translation, english);
+    notify('');
+  } catch {
+    if (valid()) notify(window.I18n.t('translation.unavailable'));
+  }
+}
 const screenOcrCoordinator = new ScreenOcrCoordinator({
   output: outputRouter,
   stabilizer: new SubtitleStabilizer({ emptyFrameThreshold: EMPTY_FRAME_THRESHOLD }),
   captureFrame: (_generation, options) => hasOcrArea ? window.overlayApi.captureScreenSubtitleFrame(options?.captureMode) : null,
   recognizeFrame: (frame) => window.overlayApi.recognizeScreenSubtitleFrame(frame),
   translate: (text, options) => translate(text, options),
+  translationEnabled: () => lessonPanel.translationEnabled(),
   hasOcrArea: () => hasOcrArea || isOcrRunning,
   onRunningChange: (running) => {
     window.overlayApi.setContinuousOcr(running, running && !hasOcrArea).catch(error => notify(error.message));
@@ -241,6 +317,10 @@ const screenOcrCoordinator = new ScreenOcrCoordinator({
 
 playPauseButton.addEventListener('click', () => {
   if (capturePending || editing) return;
+  if (dialogueLive) {
+    window.overlayApi.setGameModeEnabled(false).catch(error => notify(error.message));
+    return;
+  }
   if (isGameMode) { resumeSubtitles().catch(error=>notify(error.message)); return; }
   if (isOcrRunning) screenOcrCoordinator.stop(window.I18n.t("stopped"));
   else { notify(''); screenOcrCoordinator.start(); }
@@ -251,9 +331,10 @@ dictionaryOpenButton.addEventListener('click', () => window.overlayApi.openDicti
 settingsToggleButton.addEventListener('click', () => window.overlayApi.openSettingsWindow());
 
 window.overlayApi.onApplyUiSetting(({ key, value }) => {
+  if (key === 'personalizeEnglish') lessonPanel.setPersonalization(value === true);
   if (key === 'font' || key === 'locale') window.Appearance.apply({[key]:value});
   if (key === 'targetLanguage') applyTargetLanguage(value);
-  if (key === 'displayMode') { outputRouter.setDisplayMode(value); document.getElementById('overlayNotice').hidden = value !== 'overlay'; }
+  if (key === 'displayMode') outputRouter.setDisplayMode(value);
   if (key === 'developerMode') setDeveloperMode(value === true);
   if (key.startsWith('nearSource')) nearSourceOutput.setSettings({ [key]: value });
   if (key === 'fontScale') {
@@ -272,9 +353,9 @@ window.overlayApi.onApplyUiSetting(({ key, value }) => {
 });
 
 window.overlayApi.onApplyUiSettings((settings) => {
+  if (settings.personalizeEnglish !== undefined) lessonPanel.setPersonalization(settings.personalizeEnglish === true);
   window.Appearance.apply(settings);
   applyTargetLanguage(settings.targetLanguage);
-  document.getElementById('overlayNotice').hidden=settings.displayMode!=='overlay';
   outputRouter.setDisplayMode(settings.displayMode);
   setDeveloperMode(settings.developerMode === true);
   nearSourceOutput.setSettings(settings);
@@ -307,9 +388,9 @@ applyFont('system');
 async function loadInitSettings() {
   try {
     const s = await window.uiReady;
+    lessonPanel.setPersonalization(s.personalizeEnglish === true);
     applyTargetLanguage(s.targetLanguage);
     window.Themes.apply(document, s.theme); panel.dataset.theme = window.Themes.normalizeId(s.theme);
-    document.getElementById('overlayNotice').hidden = s.displayMode !== 'overlay';
     storage.setItem('subtitle-overlay-theme', panel.dataset.theme);
     applyFont(s.font || 'system');
     document.documentElement.style.setProperty('--font-scale', `${(s.fontScale || 100) / 100}`);
@@ -323,9 +404,11 @@ async function loadInitSettings() {
   } catch (_) {}
 }
 loadInitSettings();
+lessonPanel.dialogueReading();
 
 const actionStatus = document.getElementById('actionStatus');
 const captureButton = document.getElementById('captureTranslate');
+let dialogueLive = false;
 const retranslateButton = document.getElementById('retranslateButton');
 let isGameMode = false, manualTranslationRequestId = 0, capturePending = false, editing = false, resumeAfterManual = false;
 let snapshot = null, editSnapshot = null, selectedWord = '';
@@ -334,10 +417,17 @@ function updateControls() {
   const hasOriginal = Boolean(englishTextElement.textContent.trim());
   const hasTranslation = Boolean(russianTextElement.textContent.trim());
   const showResult = editing || hasOriginal || hasTranslation;
-  const resume = resumeAfterManual && !capturePending && !editing;
-  const mode = isOcrRunning ? 'stop' : 'play';
+  const resume = resumeAfterManual && !capturePending && !editing && !dialogueLive;
+  const live = isOcrRunning || dialogueLive;
+  const mode = live ? 'stop' : 'play';
   const t = window.I18n.t;
 
+  lessonPanel.update({
+    english: englishTextElement.textContent,
+    russian: pendingSource === englishTextElement.textContent ? '' : russianTextElement.textContent,
+    stale: pendingSource === englishTextElement.textContent && hasTranslation,
+    target: targetLanguage, busy: capturePending || editing
+  });
   panel.dataset.mode = mode;
   panel.classList.toggle('intro', !showResult && !hasOcrArea);
   panel.classList.toggle('editing', editing);
@@ -345,16 +435,15 @@ function updateControls() {
   document.querySelector('.results').hidden = !showResult;
   if (!showResult) {
     document.getElementById('areaStatus').textContent = t(capturePending ? 'translate.an.area'
-      : isOcrRunning ? 'watching.for.subtitles' : hasOcrArea ? 'subtitle.area.selected' : 'search.title');
+      : dialogueLive ? 'capture.dialogue' : isOcrRunning ? 'watching.for.subtitles' : hasOcrArea ? 'subtitle.area.selected' : 'search.title');
     document.getElementById('welcomeHint').textContent = t(capturePending ? 'capture.hint'
-      : isOcrRunning && !hasOcrArea ? 'search.wait' : isOcrRunning ? 'listening.hint' : hasOcrArea ? 'ready.hint' : 'search.hint');
+      : isOcrRunning && !hasOcrArea ? 'search.wait' : live ? 'listening.hint' : hasOcrArea ? 'ready.hint' : 'search.hint');
   }
   document.getElementById('resultState').textContent = t(editing ? 'edit.original'
-    : isOcrRunning ? 'translation.live' : resume ? 'translation.paused' : 'translation');
+    : live ? 'translation.live' : resume ? 'translation.paused' : 'translation');
   playPauseButton.hidden = editing || resume;
   playPauseButton.disabled = capturePending || editing;
-  document.getElementById('playLabel').textContent = t(isOcrRunning ? 'stop.translation'
-    : 'start.translation');
+  document.getElementById('playLabel').textContent = t(live ? 'stop.translation' : 'start.translation');
   document.getElementById('resumeTranslation').hidden = !resume;
   captureButton.hidden = editing;
   captureButton.disabled = capturePending;
@@ -369,20 +458,23 @@ function updateControls() {
   if (extra.parentElement !== menu) menu.prepend(extra);
   if (visible.parentElement !== toolbar) toolbar.append(visible);
   manual.querySelector('span').textContent = t(saved ? 'change.area' : 'search.manual');
-  manual.hidden = editing;
-  search.hidden = editing || !hasOcrArea;
+  manual.hidden = editing || dialogueLive;
+  search.hidden = editing || dialogueLive || !hasOcrArea;
   manual.disabled = search.disabled = capturePending;
   ocrOnceButton.hidden = !hasOcrArea;
   ocrOnceButton.disabled = capturePending || editing || isGameMode;
   document.getElementById('copyTranslation').hidden = editing || !hasTranslation || russianTextElement.textContent === t('translating');
   document.getElementById('copyTranslation').disabled = capturePending;
   document.getElementById('editOriginal').hidden = editing || !hasOriginal;
-  document.getElementById('editOriginal').disabled = capturePending;
+  document.getElementById('editOriginal').disabled = capturePending || dialogueLive;
   document.getElementById('originalDetails').hidden = !hasOriginal && !editing;
   retranslateButton.hidden = !editing;
   document.getElementById('cancelEdit').hidden = !editing;
 }
-async function chooseArea(start=false) { try { await window.overlayApi.selectOcrArea(start===true); } catch(error) { notify(window.I18n.t("could.not.select.area")+error.message); } }
+async function chooseArea(start = false) {
+  try { await window.overlayApi.selectOcrArea(start === true); }
+  catch(error) { notify(window.I18n.t("could.not.select.area")+error.message); }
+}
 async function resumeSubtitles() {
   manualTranslationRequestId++;
   await window.overlayApi.setGameModeEnabled(false);
@@ -391,13 +483,14 @@ async function resumeSubtitles() {
   screenOcrCoordinator.start();
   updateControls();
 }
-async function beginCapture() {
+async function beginCapture(mode) {
   if (capturePending || editing) return;
   snapshot = { english:englishTextElement.textContent, russian:russianTextElement.textContent, running:isOcrRunning, manual:isGameMode, resume:resumeAfterManual };
   resumeAfterManual = resumeAfterManual || isOcrRunning;
   screenOcrCoordinator.stop(window.I18n.t("select.an.area.escape.cancels"));
   manualTranslationRequestId++; capturePending = true; isGameMode = true; outputRouter.setGameMode(true); updateControls();
-  try { if (!await window.overlayApi.startCaptureTranslate()) throw new Error(window.I18n.t("capture.is.busy.try.again")); }
+  lessonPanel.dialogueReading();
+  try { if (!await window.overlayApi.startCaptureTranslate(mode === 'dialogue' ? mode : 'text')) throw new Error(window.I18n.t("capture.is.busy.try.again")); }
   catch(error) { await cancelCapture(); notify(error.message); }
 }
 async function cancelCapture() {
@@ -408,21 +501,42 @@ async function cancelCapture() {
 captureButton.addEventListener('click', beginCapture);
 window.overlayApi.onCaptureRequested(beginCapture);
 window.overlayApi.onCaptureResult(async data => {
-  if (!capturePending || !data) return;
+  if (data?.dialogueStopped) {
+    lessonPanel.resetScene();
+    dialogueLive = false;
+    updateControls();
+    return;
+  }
+  if (!data || (!capturePending && !data.dialogue)) return;
   if (data.cancelled) { await cancelCapture(); return; }
+  if (data.dialogue) dialogueLive = true;
   capturePending = false; manualTranslationRequestId++;
-  if (data.error) notify(window.I18n.t("could.not.translate.this.area")+data.error);
+  if (data.error) {
+    if (data.original) {
+      englishTextElement.textContent = data.original;
+      russianTextElement.textContent = '';
+      rememberLine();
+    }
+    notify(window.I18n.t("could.not.translate.this.area")+data.error);
+  }
+  else if (data.waiting) {
+    englishTextElement.textContent = '';
+    russianTextElement.textContent = '';
+    notify('');
+  }
   else if (!data.original) notify(window.I18n.t("no.text.found.try.selecting.a.larger.area"));
-  else { englishTextElement.textContent = data.original; russianTextElement.textContent = data.translation || ''; notify(''); }
+  else { englishTextElement.textContent = data.original; russianTextElement.textContent = data.translation || ''; rememberLine(); notify(''); }
   statusElement.textContent = resumeAfterManual ? window.I18n.t("subtitles.paused.while.you.view.this.result") : window.I18n.t("ready");
   updateControls();
+  if (data.dialogue && data.original) lessonPanel.dialogueReading();
 });
 document.getElementById('selectOcrArea').addEventListener('click', () => chooseArea(!hasOcrArea));
 document.getElementById('autoSearch').addEventListener('click', () => {
-  if (editing || capturePending) return;
+  if (editing || capturePending || dialogueLive) return;
   if (isOcrRunning) screenOcrCoordinator.stop('');
   hasOcrArea = false;
   automaticArea = false;
+  lessonPanel.resetScene();
   outputRouter.clear();
   if (isGameMode) resumeSubtitles().catch(error=>notify(error.message));
   else { notify(''); screenOcrCoordinator.start(); }
@@ -430,10 +544,9 @@ document.getElementById('autoSearch').addEventListener('click', () => {
 document.getElementById('resumeTranslation').addEventListener('click', () => resumeSubtitles().catch(error=>notify(error.message)));
 document.getElementById('editOriginal').addEventListener('click', () => {
   if(!englishTextElement.textContent.trim()) return;
-  editSnapshot = { expanded:document.getElementById('originalDetails').open, english:englishTextElement.textContent, russian:russianTextElement.textContent, running:isOcrRunning, manual:isGameMode, resume:resumeAfterManual };
+  editSnapshot = { english:englishTextElement.textContent, russian:russianTextElement.textContent, running:isOcrRunning, manual:isGameMode, resume:resumeAfterManual };
   resumeAfterManual ||= isOcrRunning; screenOcrCoordinator.stop(window.I18n.t("editing.original.text")); manualTranslationRequestId++; editing = true;
   addWordButton.hidden = true;
-  document.getElementById('originalDetails').open = true;
   englishTextElement.setAttribute('contenteditable', 'true');
   englishTextElement.setAttribute('aria-readonly', 'false');
   updateControls();
@@ -441,11 +554,10 @@ document.getElementById('editOriginal').addEventListener('click', () => {
 });
 function finishEditing() {
   editing = false;
-  document.getElementById('originalDetails').open = editSnapshot.expanded;
   englishTextElement.removeAttribute('contenteditable');
   englishTextElement.setAttribute('aria-readonly', 'true');
   updateControls();
-  document.getElementById('editOriginal').focus();
+  document.querySelector('#moreMenu summary').focus();
 }
 document.getElementById('cancelEdit').addEventListener('click', () => {
   notify('');
@@ -454,11 +566,24 @@ document.getElementById('cancelEdit').addEventListener('click', () => {
 retranslateButton.addEventListener('click', async () => {
   const editedText = englishTextElement.textContent.trim(); if(!editedText) { notify(window.I18n.t("enter.some.text.to.translate")); return; }
   const requestId=++manualTranslationRequestId; retranslateButton.disabled=true; notify(window.I18n.t("translating.changes"));
-  try { const result=await window.overlayApi.translate(editedText,'manual'); if(requestId!==manualTranslationRequestId || !editing || englishTextElement.textContent.trim()!==editedText) return; russianTextElement.textContent=result; isGameMode=true; outputRouter.setGameMode(true); finishEditing(); notify(window.I18n.t("translation.updated")); }
+  try { const result=lessonPanel.translationEnabled() ? await window.overlayApi.translate(editedText,'manual') : ''; if(requestId!==manualTranslationRequestId || !editing || englishTextElement.textContent.trim()!==editedText) return; russianTextElement.textContent=result; rememberLine(); isGameMode=true; outputRouter.setGameMode(true); finishEditing(); notify(window.I18n.t("translation.updated")); }
   catch(error) { if(requestId===manualTranslationRequestId) notify(window.I18n.t("translation.failed.you.can.retry.without.losing.your.edits")); }
   finally { retranslateButton.disabled=false; }
 });
-document.addEventListener('selectionchange', () => { const sel=window.getSelection(); const inResult=sel?.anchorNode && (englishTextElement.contains(sel.anchorNode) || russianTextElement.contains(sel.anchorNode)); selectedWord=inResult ? cleanSelectedWord(sel.toString()) : ''; addWordButton.hidden=!selectedWord || editing; if(selectedWord && isOcrRunning) { resumeAfterManual=true; screenOcrCoordinator.stop(window.I18n.t("subtitles.paused.while.you.select.text")); isGameMode=true; outputRouter.setGameMode(true); updateControls(); } });
+document.addEventListener('selectionchange', () => {
+  const sel = window.getSelection();
+  const inResult = sel?.anchorNode && [englishTextElement, russianTextElement, document.getElementById('readingText')]
+    .some(element => element.contains(sel.anchorNode));
+  selectedWord = inResult ? cleanSelectedWord(sel.toString()) : '';
+  addWordButton.hidden = !selectedWord || editing;
+  if (selectedWord && isOcrRunning) {
+    resumeAfterManual = true;
+    screenOcrCoordinator.stop(window.I18n.t("subtitles.paused.while.you.select.text"));
+    isGameMode = true;
+    outputRouter.setGameMode(true);
+    updateControls();
+  }
+});
 addWordButton.addEventListener('mousedown', event=>event.preventDefault());
 document.getElementById('copyTranslation').addEventListener('click', async () => { try { await navigator.clipboard.writeText(russianTextElement.textContent); notify(window.I18n.t("translation.copied")); } catch(error) { notify(window.I18n.t("could.not.copy.select.the.text.and.press.ctrl.c")); } });
 document.getElementById('minimizeWindow').addEventListener('click',()=>window.overlayApi.minimizeWindow());
@@ -494,11 +619,12 @@ window.overlayApi.onOcrAreaChanged((area, start, source) => {
     updateControls();
     return;
   }
+  lessonPanel.resetScene();
   screenOcrCoordinator.stop('');
   statusElement.textContent = hasOcrArea ? window.I18n.t("ready.to.translate") : window.I18n.t("choose.a.subtitle.area.to.begin");
   updateControls();
   if (wasRunning && (hasOcrArea || automaticArea) && !isGameMode) screenOcrCoordinator.start();
-  else if (start === true && hasOcrArea && !editing && !capturePending) {
+  else if (start === true && hasOcrArea && !editing && !capturePending && !dialogueLive) {
     resumeSubtitles().catch(error => notify(error.message));
   }
 });
@@ -522,6 +648,7 @@ function applyTargetLanguage(value) {
   if(editSnapshot) editSnapshot.russian='';
   outputRouter.clear(); englishTextElement.textContent=original;
   updateTranslationHeading(); updateControls();
+  lessonPanel.dialogueReading();
   if(wasRunning) screenOcrCoordinator.start();
   else if(original.trim() && !editing && !capturePending) {
     translate(original,{scope:'language-change'}).then(result=>{

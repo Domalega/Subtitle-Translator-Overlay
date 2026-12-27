@@ -43,6 +43,22 @@ test('selection and tool windows can close and reopen without losing their refer
   h.invoke('cancel-capture-translate'); assert.equal(h.evaluate('captureWindow'), null);
   h.invoke('set-game-mode-enabled', false); assert.equal(h.invoke('start-capture-translate'), true);
 });
+
+test('only an explicitly requested subtitle selection starts translation and the picker is never captured', async t => {
+  const h = mainHarness(t);
+  const area = { x: 10, y: 20, width: 200, height: 50 };
+  h.invoke('select-ocr-area');
+  await h.invoke('complete-ocr-area', area);
+  const changes = () => h.windows[0].messages.filter(([name]) => name === 'ocr-area-changed');
+  assert.equal(changes().at(-1)[2], false);
+  h.invoke('select-ocr-area', true);
+  assert.equal(await h.invoke('capture-screen-subtitle-frame', 'automatic'), null);
+  h.invoke('cancel-ocr-area');
+  assert.equal(changes().length, 1);
+  h.invoke('select-ocr-area', true);
+  await h.invoke('complete-ocr-area', area);
+  assert.equal(changes().at(-1)[2], true);
+});
 test('dictionary delete and exports preserve quoted text, Cyrillic and dates', async t => {
   const h = mainHarness(t);
   const added = await h.invoke('dictionary-add', { english: 'hello "world"', russian: 'привет', transcription: '/hello/' });

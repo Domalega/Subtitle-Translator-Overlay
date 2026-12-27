@@ -1,17 +1,6 @@
 'use strict';
 
 function clamp(value, minimum, maximum) { return Math.max(minimum, Math.min(maximum, value)); }
-function pixelAt(data, width, x, y, pixelOrder) {
-  const offset = (y * width + x) * 4;
-  return pixelOrder === 'bgra' ? { red: data[offset + 2], green: data[offset + 1], blue: data[offset] } : { red: data[offset], green: data[offset + 1], blue: data[offset + 2] };
-}
-function isBrightSubtitlePixel(pixel) {
-  const maximum = Math.max(pixel.red, pixel.green, pixel.blue);
-  const minimum = Math.min(pixel.red, pixel.green, pixel.blue);
-  return (maximum >= 205 && minimum >= 145) || (pixel.red >= 170 && pixel.green >= 115 && pixel.blue <= 170 && pixel.red >= pixel.blue + 40);
-}
-function isDark(pixel) { return Math.max(pixel.red, pixel.green, pixel.blue) < 85; }
-
 function downscale(image, maximumWidth) {
   const sourceWidth = Math.max(1, Math.floor(image.width));
   const sourceHeight = Math.max(1, Math.floor(image.height));
@@ -19,8 +8,11 @@ function downscale(image, maximumWidth) {
   const height = Math.max(1, Math.round(sourceHeight * width / sourceWidth));
   const pixels = new Uint8Array(width * height);
   const darkPixels = new Uint8Array(width * height);
-  const pixelOrder = image.pixelOrder === 'bgra' ? 'bgra' : 'rgba';
-  for (let y = 0; y < height; y += 1) {
+  const red = image.pixelOrder === 'bgra' ? 2 : 0;
+  const blue = 2-red;
+  const data = image.data;
+  // collectBands starts at 30%. Keep the preceding row for outline scoring.
+  for (let y = Math.max(0, Math.floor(height*0.3)-1); y < height; y += 1) {
     const sourceTop = Math.floor(y * sourceHeight / height);
     const sourceBottom = Math.min(sourceHeight, Math.ceil((y + 1) * sourceHeight / height));
     for (let x = 0; x < width; x += 1) {
@@ -30,9 +22,11 @@ function downscale(image, maximumWidth) {
       let dark = false;
       // Preserve thin strokes which nearest-neighbor sampling can skip entirely.
       for (let sourceY = sourceTop; sourceY < sourceBottom && !bright; sourceY += 1) for (let sourceX = sourceLeft; sourceX < sourceRight && !bright; sourceX += 1) {
-        const pixel = pixelAt(image.data, sourceWidth, sourceX, sourceY, pixelOrder);
-        bright = isBrightSubtitlePixel(pixel);
-        dark = dark || isDark(pixel);
+        const offset = (sourceY*sourceWidth+sourceX)*4;
+        const r=data[offset+red], g=data[offset+1], b=data[offset+blue];
+        const high = Math.max(r,g,b);
+        bright = (high >= 205 && Math.min(r,g,b) >= 145) || (r >= 170 && g >= 115 && b <= 170 && r >= b+40);
+        dark = dark || high < 85;
       }
       const index = y * width + x;
       pixels[index] = bright ? 1 : 0;

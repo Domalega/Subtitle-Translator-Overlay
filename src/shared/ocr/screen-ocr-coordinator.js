@@ -12,6 +12,7 @@
       this.captureFrame = options.captureFrame;
       this.recognizeFrame = options.recognizeFrame;
       this.translate = options.translate;
+      this.translationEnabled = options.translationEnabled || (() => true);
       this.hasOcrArea = options.hasOcrArea;
       this.onRunningChange = options.onRunningChange || (() => {});
       this.onMetrics = options.onMetrics || (() => {});
@@ -220,7 +221,7 @@
         this.updateAbsenceState(result, metrics);
         if (result.reason === 'same') this.output.setStatus('Same subtitle, already translated');
         else if (result.reason === 'similar') this.output.setStatus('Similar subtitle, reusing previous translation');
-        else this.output.setStatus(result.rawText ? `Ignored OCR noise: ${result.rawText.slice(0, 40)}` : 'No subtitle detected in selected area');
+        else this.output.setStatus('No subtitle detected in selected area');
         return;
       }
       this.emptyAfterChangeCount = 0;
@@ -244,7 +245,7 @@
 
     updateAbsenceState(result, metrics) {
       // A stable paused frame is not evidence that subtitles disappeared.
-      if (result.reason !== 'empty') return;
+      if (!['empty', 'artifact', 'low-confidence'].includes(result.reason)) return;
       if (metrics.imageChanged && this.subtitleState === 'present') {
         this.subtitleState = 'possible-absent';
         this.emptyAfterChangeCount = 1;
@@ -261,6 +262,7 @@
         this.lastGoodEnglish = '';
         this.lastAcceptedConfidence = undefined;
         this.output.hideOverlay?.();
+        this.output.onSubtitleAbsent?.();
         this.stabilizer.reset();
         this.log('subtitle absent', { reason: 'confirmed-empty' });
       }
@@ -269,6 +271,11 @@
     async translateAccepted(normalizedKey, displayText, generation, metrics = {}) {
       this.latestTranslationKey = normalizedKey;
       const requestId = ++this.translationRequestId;
+      if (!this.translationEnabled()) {
+        this.lastGoodRussian = '';
+        this.output.showTranslation('', displayText);
+        return;
+      }
       this.log('translation started', { generation, requestId, textLength: displayText.length });
       const translatedAt = this.now();
       this.onDiagnosticUpdate({ frameId: metrics.frameId, translation: { requested: true, completed: false, durationMs: null } });

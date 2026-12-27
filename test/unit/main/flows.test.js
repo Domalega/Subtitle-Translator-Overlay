@@ -36,6 +36,19 @@ test('disabling Game mode suppresses in-flight capture results', async t => {
   finish({ data: { text: 'Old game', confidence: 90 } }); await capture;
   assert.equal(h.windows[0].messages.some(([channel]) => channel === 'capture-result'), false);
 });
+test('one-shot captures keep two-letter replies and curly contractions even if translation fails', async t => {
+  const h = mainHarness(t, {
+    createWorker: async () => ({ setParameters: async () => {}, terminate: async () => {},
+      recognize: async () => ({ data: { text: 'No\nI can’t go.' } }) }),
+    fetch: async () => { throw Error('offline'); }
+  });
+  h.invoke('set-game-mode-enabled', true);
+  await h.invoke('complete-capture-translate', { x: 10, y: 10, width: 100, height: 50 });
+  const result = h.windows[0].messages.find(([channel]) => channel === 'capture-result')[1];
+  assert.equal(result.original, "No\nI can't go.");
+  assert.ok(result.error);
+  assert.equal(h.evaluate("cleanGameOcrText('Go')"), 'Go');
+});
 test('failed Game OCR reports a visible error and permits the next attempt', async t => {
   let calls = 0;
   const h = mainHarness(t, { createWorker: async () => ({ setParameters: async () => {}, recognize: async () => { if (++calls === 1) throw Error('test OCR error'); return { data: { text: 'Recovered text' } }; }, terminate: async () => {} }) });
@@ -74,6 +87,7 @@ test('complete OCR frame records diagnostics and rejects stale or invalid update
 test('OCR mask preserves yellow subtitle pixels', async t => {
   const thumbnail = makeImage(1, 1, Buffer.from([20, 190, 255, 255]));
   const h = mainHarness(t, { getSources: async () => [{ display_id: '1', thumbnail }] });
+  h.windows[0].hide(); // The entire synthetic display is a single yellow pixel.
   await h.invoke('complete-ocr-area', { x: 0, y: 0, width: 100, height: 50 });
   const frame = await h.invoke('capture-screen-subtitle-frame', 'automatic');
   await h.invoke('recognize-screen-subtitle-frame', { ...frame, generation: 1 });
@@ -123,6 +137,7 @@ test('continuous OCR reuses exact masks across changing backgrounds and skips bl
     createWorker: async () => ({ setParameters: async () => {}, terminate: async () => {},
       recognize: async () => { calls++; return { data: { text: 'Hello world', confidence: 90 } }; } })
   });
+  h.windows[0].hide(); // This full-display fixture contains only the video.
   await h.invoke('complete-ocr-area', { x: 0, y: 0, width: 1280, height: 720 });
   h.invoke('set-continuous-ocr', true);
   async function read(mode = 'automatic') {

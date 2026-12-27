@@ -1,12 +1,111 @@
 const $ = id => document.getElementById(id);
 const statusElement = $('status');
+window.overlayApi.appVersion().then(version => {
+  const label = document.createElement('small');
+  label.className = 'hint';
+  label.textContent = 'v' + version;
+  document.querySelector('.toolTitlebar strong').after(label);
+});
 $('themeSelect').replaceChildren(...Object.values(window.Themes.registry).map(theme=>{ const option=document.createElement('option'); option.value=theme.id; if(theme.labelKey) option.dataset.i18n=theme.labelKey; option.textContent=theme.labelKey ? window.I18n.t(theme.labelKey) : theme.name; return option; }));
 $('localeSelect').replaceChildren(...Object.entries(window.I18n.languages).map(([id,label])=>{ const option=document.createElement('option'); option.value=id; option.textContent=label; return option; }));
 $('targetLanguageSelect').replaceChildren(...Object.entries(window.I18n.languages).map(([id,label])=>{ const option=document.createElement('option'); option.value=id; option.textContent=label; return option; }));
+function addTranslationSelect(id, title, labels) {
+  const row = document.createElement('label');
+  const label = document.createElement('span');
+  label.dataset.i18n = title;
+  label.textContent = window.I18n.t(title);
+  const control = document.createElement('select');
+  control.id = id;
+  for (const [value,key] of Object.entries(labels)) {
+    const option = new Option(window.I18n.t(key),value);
+    option.dataset.i18n = key;
+    control.add(option);
+  }
+  row.append(label, control);
+  $('targetLanguageSelect').closest('.formGrid').insertBefore(row, $('selectOcrArea').parentElement);
+  return control;
+}
+
+const provider = addTranslationSelect('subtitleTranslation','subtitle.provider',{auto:'subtitle.auto',local:'subtitle.local'});
+const gender = addTranslationSelect('voiceGender','speech.voice',{female:'speech.female',male:'speech.male'});
+// Keep the existing shared preference so a selected voice survives upgrades.
+gender.value = localStorage.getItem('voice-gender') === 'male' ? 'male' : 'female';
+gender.onchange = () => localStorage.setItem('voice-gender',gender.value);
+
+// Keep transfers in the main process so closing this window never loses progress.
+const modelPanel = document.createElement('div');
+modelPanel.className = 'fieldGroup';
+const modelRow = document.createElement('div');
+modelRow.className = 'row';
+modelRow.style.flexWrap = 'wrap';
+const modelName = document.createElement('strong');
+modelName.textContent = 'Qwen3.5-2B';
+const modelSize = document.createElement('small');
+modelSize.style.marginRight = 'auto';
+const modelAction = document.createElement('button');
+modelAction.id = 'modelAction';
+const modelProgress = document.createElement('progress');
+modelProgress.style.width = '100%';
+modelProgress.setAttribute('aria-label','Qwen3.5-2B');
+const modelHint = document.createElement('p');
+modelHint.className = 'hint';
+modelHint.setAttribute('role','status');
+modelRow.append(modelName,modelSize,modelAction);
+modelPanel.append(modelRow,modelProgress,modelHint);
+modelPanel.hidden = true;
+provider.parentElement.after(modelPanel);
+
+let modelState;
+function renderModel(state) {
+  if (!state?.state) return;
+  modelState = state;
+  const {state:phase,bytes,total,error} = state;
+  const {t,locale} = window.I18n;
+  const size = new Intl.NumberFormat(locale,{style:'unit',unit:'gigabyte',maximumFractionDigits:2}).format(total/1e9);
+  const installed = phase==='ready';
+  const downloading = phase==='downloading';
+  const progress = downloading || phase==='paused';
+  modelPanel.hidden = false;
+  modelSize.textContent = [installed ? t('model.ready') : '',size,progress ? Math.floor(100*bytes/total)+'%' : ''].filter(Boolean).join(' · ');
+  modelProgress.hidden = !progress;
+  modelProgress.max = total;
+  modelProgress.value = bytes;
+  modelAction.hidden = phase==='conflict' || phase==='error';
+  modelAction.disabled = phase==='checking';
+  modelAction.dataset.action = installed ? 'remove' : downloading ? 'pause' : 'download';
+  const key = {ready:'delete',downloading:'model.pause',paused:'model.resume',checking:'model.checking'}[phase];
+  modelAction.textContent = t(key || 'model.download');
+  modelHint.textContent = error ? t('model.'+error) : phase==='conflict' ? t('model.conflict') :
+    installed || downloading || phase==='checking' ? '' : provider.value==='local' ? t('model.required') : t('model.info');
+  modelHint.hidden = !modelHint.textContent;
+  provider.options[0].textContent = t(installed ? 'subtitle.auto' : 'model.online');
+  provider.options[1].disabled = !installed && provider.value !== 'local';
+}
+async function requestModel(action) {
+  modelAction.disabled = true;
+  try { renderModel(await window.overlayApi.readerModel(action)); }
+  catch { renderModel({state:'error',total:modelState?.total || 1280835840,error:'disk'}); }
+}
+modelAction.onclick = () => requestModel(modelAction.dataset.action);
+window.overlayApi.onModelProgress(renderModel);
+requestModel('status');
+
+
+const personalLabel = document.createElement('label');
+personalLabel.className = 'check';
+const personalToggle = document.createElement('input');
+personalToggle.type = 'checkbox';
+personalToggle.id = 'personalizeEnglish';
+const personalText = document.createElement('span');
+personalText.dataset.i18n = 'study.personal';
+personalText.textContent = window.I18n.t('study.personal');
+personalLabel.append(personalToggle,personalText);
+$('deleteConfirmToggle').closest('label').before(personalLabel);
+
 let savedSettings = {}, uiSettingSaveQueue = Promise.resolve();
 const numericKeys = ['fontScale','contextCount','nearSourceFontSize','nearSourceVerticalOffset','nearSourceMaxWidth','nearSourceMaxLines'];
-const checkboxKeys = ['deleteConfirm','developerMode'];
-const controls = { targetLanguage:'targetLanguageSelect', locale:'localeSelect', theme:'themeSelect', font:'fontSelect', fontScale:'fontScale', displayMode:'displayMode', nearSourcePlacement:'nearSourcePlacement', nearSourceFontSize:'nearSourceFontSize', nearSourceVerticalOffset:'nearSourceVerticalOffset', nearSourceMaxWidth:'nearSourceMaxWidth', nearSourceMaxLines:'nearSourceMaxLines', nearSourceBackgroundOpacity:'nearSourceBackgroundOpacity', deleteConfirm:'deleteConfirmToggle', developerMode:'developerModeToggle', contextCount:'contextCountSelect' };
+const checkboxKeys = ['personalizeEnglish','deleteConfirm','developerMode'];
+const controls = { personalizeEnglish:'personalizeEnglish', subtitleTranslation:'subtitleTranslation', targetLanguage:'targetLanguageSelect', locale:'localeSelect', theme:'themeSelect', font:'fontSelect', fontScale:'fontScale', displayMode:'displayMode', nearSourcePlacement:'nearSourcePlacement', nearSourceFontSize:'nearSourceFontSize', nearSourceVerticalOffset:'nearSourceVerticalOffset', nearSourceMaxWidth:'nearSourceMaxWidth', nearSourceMaxLines:'nearSourceMaxLines', nearSourceBackgroundOpacity:'nearSourceBackgroundOpacity', deleteConfirm:'deleteConfirmToggle', developerMode:'developerModeToggle', contextCount:'contextCountSelect' };
 function setStatus(message, error=false) { statusElement.textContent=message; statusElement.hidden=!message; statusElement.classList.toggle('notice',error); }
 function applySettings(settings) {
   savedSettings={...settings};
@@ -18,6 +117,8 @@ function applySettings(settings) {
   updatePreview();
 }
 function updatePreview() {
+  renderModel(modelState);
+  provider.parentElement.hidden = $('targetLanguageSelect').value !== 'ru';
   $('nearSourceSettings').hidden=$('displayMode').value==='panel';
   for(const key of ['fontScale','nearSourceFontSize','nearSourceVerticalOffset','nearSourceMaxWidth','nearSourceMaxLines','nearSourceBackgroundOpacity']) $(key+'Value').textContent=$(key).value+(key==='nearSourceMaxLines' ? '' : key==='fontScale'||key==='nearSourceBackgroundOpacity' ? '%' : ' px');
   const preview=$('subtitlePreview'); preview.style.fontSize=$('nearSourceFontSize').value+'px';
@@ -59,7 +160,7 @@ $('resetDefaults').addEventListener('click',()=>window.Dialogs.show($('resetModa
 $('cancelReset').addEventListener('click',()=>window.Dialogs.hide($('resetModal')));
 $('confirmReset').addEventListener('click',async()=>{
   $('confirmReset').disabled=true;
-  try { await uiSettingSaveQueue; const settings=await window.overlayApi.resetUiSettings(); applySettings(settings); window.Dialogs.hide($('resetModal')); setStatus(window.I18n.t("settings.restored.your.dictionary.was.kept")); }
+  try { await uiSettingSaveQueue; const settings=await window.overlayApi.resetUiSettings(); localStorage.removeItem('voice-gender'); gender.value='female'; applySettings(settings); window.Dialogs.hide($('resetModal')); setStatus(window.I18n.t("settings.restored.your.dictionary.was.kept")); }
   catch(error) { window.Dialogs.hide($('resetModal')); setStatus(window.I18n.t("could.not.reset.settings")+error.message,true); }
   finally { $('confirmReset').disabled=false; }
 });

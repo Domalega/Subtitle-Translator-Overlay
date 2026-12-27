@@ -81,7 +81,7 @@ function mainHarness(t, options = {}) {
       unregister: key => shortcuts.delete(key), unregisterAll: () => shortcuts.clear()
     },
     desktopCapturer: { getSources: options.getSources || (async () => [{ display_id: String(display.id), thumbnail: makeImage(display.size.width, display.size.height) }]) },
-    nativeImage: { createFromDataURL: () => makeImage(display.size.width, display.size.height) },
+    nativeImage: { createFromBitmap: (data, size) => makeImage(size.width, size.height, data), createFromDataURL: () => makeImage(display.size.width, display.size.height) },
     dialog: { showOpenDialog: async () => ({ canceled: true, filePaths: [] }), showSaveDialog: async () => ({ canceled: true }) },
     shell: { openPath: async () => '' }
   };
@@ -101,6 +101,8 @@ function mainHarness(t, options = {}) {
   });
   vm.runInContext(fs.readFileSync(file, 'utf8'), context, { filename: file });
   const evaluate = code => vm.runInContext(code, context);
+  // Unit tests should never start the real local model in a prepared checkout.
+  evaluate('reader').available = () => false;
   if (!options.autoReady) evaluate('createWindow()');
   t.after(async () => {
     evaluate('clearTimeout(subtitleDetectionRetryTimer)');

@@ -105,6 +105,10 @@
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 13%, transparent);
 }
+#lessonSource button[data-study="learning"] {
+  text-decoration: underline dotted #d8952d 2px;
+  text-underline-offset: .16em;
+}
 #lessonSource:has(+ #lessonVariant:not([hidden])) { font-size: calc(17px * var(--font-scale)); font-weight: 400; }
 #lessonVariant { margin-top: 7px; font-size: calc(21px * var(--font-scale)); font-weight: 600; }
 #lessonVariant::before { content: attr(data-level); }
@@ -202,3 +206,7 @@
   #lesson .soundRow button { padding-inline: 3px; gap: 3px; }
   #lesson .termActions button { padding: 3px 6px; }
 }
+
+#lessonHints { flex-wrap: wrap; font-size: .85em; }
+#lessonSource button[data-study="phrase"] { text-decoration: underline double; text-underline-offset: 4px; }
+#lessonSource button[data-study="new"] { text-decoration: underline dotted; text-underline-offset: 4px; }

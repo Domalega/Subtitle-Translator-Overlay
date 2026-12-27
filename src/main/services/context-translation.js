@@ -50,7 +50,7 @@ class SceneContext {
     this.source = source;
     this.time = now;
     if (this.lines.at(-1) !== text) this.lines.push(text);
-    this.lines = this.lines.slice(-3);
+    this.lines = this.lines.slice(-11);
     return this.lines.slice(0,-1);
   }
 }
@@ -66,7 +66,7 @@ function consistent(original,value) {
 // without asking the model to translate the previous lines again.
 function translationMessages(line, history) {
   const clean = text => text.replace(/[\r\n\t]+/g,' ').trim();
-  const context = history.slice(-2).map(clean).join(' ').slice(-700);
+  const context = history.slice(-10).map(clean).join(' ').slice(-700);
   const hints = find(line,history).filter(entry=>entry.senseId && entry.choices.length>1)
     .map(entry=>entry.text + ' = ' + entry.meaning).slice(0,3);
   return [

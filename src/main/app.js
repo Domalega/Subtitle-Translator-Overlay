@@ -28,7 +28,8 @@ const { DEFAULT_UI_SETTINGS, normalizeUiSettings } = require('../shared/settings
 const { calculateNearSourceBounds } = require('../shared/output/near-source-position');
 
 const UI_SMOKE = process.env.UI_SMOKE === '1';
-const readerRoot = app.isPackaged ? process.resourcesPath : path.resolve(__dirname, '../../artifacts/runtime/english-reader');
+const developmentRuntime = path.resolve(__dirname, '../../artifacts/runtime');
+const readerRoot = app.isPackaged ? process.resourcesPath : path.join(developmentRuntime, 'english-reader');
 const modelRoot = app.isPackaged ? process.env.PORTABLE_EXECUTABLE_DIR || path.resolve(readerRoot, '../..') : readerRoot;
 if (!UI_SMOKE && app.isPackaged && process.env.PORTABLE_EXECUTABLE_DIR) {
   try {
@@ -42,7 +43,7 @@ if (!UI_SMOKE && app.isPackaged && process.env.PORTABLE_EXECUTABLE_DIR) {
   }
 }
 const { StudyVoice } = require('./services/study-voice');
-const voice = new StudyVoice(app.isPackaged ? path.join(process.resourcesPath,'voice') : path.resolve(__dirname,'../../artifacts/runtime/voice'));
+const voice = new StudyVoice(path.join(app.isPackaged ? process.resourcesPath : developmentRuntime, 'voice'));
 app.on('will-quit', () => voice.close());
 const reader = new EnglishReader(path.join(readerRoot, 'runtime'), path.join(modelRoot, 'model.gguf'));
 const modelDownload = new ReaderDownload(modelRoot,{
@@ -54,7 +55,7 @@ app.on('will-quit', () => modelDownload.pause());
 app.on('will-quit', () => reader.close());
 process.on?.('exit', () => reader.close());
 const regionCapture = process.platform === 'win32' && process.env.OCR_CAPTURE !== 'electron'
-  ? new RegionCapture(path.join(app.isPackaged ? process.resourcesPath : path.resolve(__dirname, '../../artifacts/runtime'), 'RegionCapture.exe'))
+  ? new RegionCapture(path.join(app.isPackaged ? process.resourcesPath : developmentRuntime, 'RegionCapture.exe'))
   : null;
 if (UI_SMOKE) app.setPath('userData', process.env.UI_SMOKE_USER_DATA || path.join(require('node:os').tmpdir(), `subtitle-overlay-ui-smoke-${process.pid}`));
 if (UI_SMOKE) {
@@ -267,7 +268,7 @@ function setAutomaticAreaFromCandidate(candidateCaptureArea, captureSize, displa
   if (reacquired) subtitleTrackingMetrics.reacquireCount += 1;
   subtitleTrackingMetrics.lockedStartedAt = performance.now();
   updateDeveloperOcrZone();
-  mainWindow?.webContents.send('ocr-area-changed', ocrArea);
+  mainWindow?.webContents.send('ocr-area-changed', ocrArea, false, 'automatic');
 }
 
 function stopAutomaticTracking(notify = true) {
@@ -413,7 +414,7 @@ function physicalSize(display) {
 function maskReaderWindows(data, display, size, region = { x: 0, y: 0, ...size }) {
   let changed = false;
   const scaleX = size.width / display.bounds.width, scaleY = size.height / display.bounds.height;
-  for (const win of [mainWindow, nearSourceWindow]) {
+  for (const win of [mainWindow, nearSourceWindow, settingsWindow, dictionaryWindow]) {
     if (!win || win.isDestroyed() || !win.isVisible() || win.isMinimized()) continue;
     const rect = win.getBounds();
     const x = (rect.x - display.bounds.x) * scaleX - region.x;
@@ -956,7 +957,7 @@ function createWindow() {
   });
 
   const uiSettings = loadUiSettings();
-  const savedOcrArea = uiSettings.ocrArea;
+  const savedOcrArea = uiSettings.autoSubtitles === true ? null : uiSettings.ocrArea;
   if (savedOcrArea && [savedOcrArea.x, savedOcrArea.y, savedOcrArea.width, savedOcrArea.height].every(Number.isFinite)
     && savedOcrArea.width > 0 && savedOcrArea.height > 0) {
     const display = screen.getPrimaryDisplay();
@@ -1050,7 +1051,7 @@ app.whenReady().then(() => {
     const invalidateAutomaticArea = () => {
       closeDialogue();
       dialogueArea = null;
-      const hadAutomatic = Boolean(automaticOcrArea);
+      const hadAutomatic = Boolean(automaticOcrArea) || (continuousOcr && subtitleAreaTracker.state === STATES.LOST);
       subtitleDetectionRequestId += 1;
       automaticAreaRevision += 1;
       clearTimeout(subtitleDetectionRetryTimer);
@@ -1068,7 +1069,7 @@ app.whenReady().then(() => {
       detectedSubtitleLocalArea = null;
       detectedSubtitleCaptureSize = null;
       const display = screen.getPrimaryDisplay();
-      const saved = loadUiSettings().ocrArea;
+      const saved = hadAutomatic || loadUiSettings().autoSubtitles === true ? null : loadUiSettings().ocrArea;
       if (saved && [saved.x, saved.y, saved.width, saved.height].every(Number.isFinite) && saved.width > 0 && saved.height > 0) {
         const area = calculateCropBounds({ imageSize: display.size, displaySize: display.size, ocrArea: saved });
         const scale = display.scaleFactor || 1;
@@ -1080,7 +1081,7 @@ app.whenReady().then(() => {
       hideNearSourceOverlay();
       updateDeveloperOcrZone();
       updateDeveloperSubtitleCandidateZone();
-      mainWindow?.webContents.send('ocr-area-changed', ocrArea);
+      mainWindow?.webContents.send('ocr-area-changed', ocrArea, false, hadAutomatic ? 'automatic' : 'manual');
       if (hadAutomatic) { sendTrackingStatus('Auto area lost: display changed'); scheduleTrackedSearch(); }
     };
     screen.on('display-metrics-changed', invalidateAutomaticArea);
@@ -1272,13 +1273,41 @@ handleIpc('select-ocr-area', (event, start) => {
   if (!selectionWindow) createSelectionWindow(start === true && event.sender === mainWindow?.webContents);
 });
 
-handleIpc('complete-ocr-area', async (_event, area) => {
+handleIpc('complete-ocr-area', (_event, area) => applyManualArea(area));
+
+handleIpc('subtitle-profile', async (event, action, name) => {
+  if (event.sender !== settingsWindow?.webContents || typeof name !== 'string' || !name.trim() || name.length > 60) return false;
+  const { size, scaleFactor } = screen.getPrimaryDisplay();
+  if (action === 'apply') {
+    const profile = loadUiSettings().subtitleProfiles?.find(item => item.name === name);
+    if (!profile || selectionWindow || size.width !== profile.width || size.height !== profile.height || scaleFactor !== profile.scale) return false;
+    const { displayMode, nearSourcePlacement, nearSourceFontSize } = profile;
+    return Boolean(await applyManualArea(profile.area, { displayMode, nearSourcePlacement, nearSourceFontSize }));
+  }
+  if (!['save','delete'].includes(action)) return false;
+  let changed = false;
+  const settings = await uiSettingsStore.update(current => {
+    const profiles = (current.subtitleProfiles || []).filter(item => item.name !== name);
+    if (action === 'save') {
+      if (!manualOcrArea || !current.ocrArea || current.autoSubtitles || profiles.length >= 50) return current;
+      const { displayMode, nearSourcePlacement, nearSourceFontSize } = current;
+      profiles.push({ name, area:current.ocrArea, width:size.width, height:size.height, scale:scaleFactor,
+        displayMode, nearSourcePlacement, nearSourceFontSize });
+    }
+    changed = true;
+    return { ...current, subtitleProfiles:profiles };
+  });
+  settingsWindow?.webContents.send('apply-ui-settings', settings);
+  return changed;
+});
+
+async function applyManualArea(area, profileSettings = null) {
   if (!area || ![area.x, area.y, area.width, area.height].every(Number.isFinite) || area.width <= 0 || area.height <= 0) return null;
   const display = screen.getPrimaryDisplay();
   const scale = display.scaleFactor || 1;
   if (area.x >= display.size.width || area.y >= display.size.height || area.x + area.width <= 0 || area.y + area.height <= 0) return null;
   area = calculateCropBounds({ imageSize: display.size, displaySize: display.size, ocrArea: area });
-  const settings = await uiSettingsStore.update(settings => ({ ...settings, ocrArea: { x: area.x, y: area.y, width: area.width, height: area.height } }));
+  const settings = await uiSettingsStore.update(settings => ({ ...settings, ...profileSettings, autoSubtitles:false, ocrArea: { x: area.x, y: area.y, width: area.width, height: area.height } }));
   sceneContext.reset();
   manualOcrArea = {
     x: area.x * scale,
@@ -1292,8 +1321,7 @@ handleIpc('complete-ocr-area', async (_event, area) => {
     width: area.width,
     height: area.height
   };
-  if (automaticOcrArea) stopAutomaticTracking(false);
-  else syncActiveOcrArea();
+  stopAutomaticTracking(false);
   automaticAreaRevision += 1;
   frameChangeDetector.reset();
 
@@ -1303,8 +1331,13 @@ handleIpc('complete-ocr-area', async (_event, area) => {
   mainWindow?.webContents.send('ocr-area-changed', ocrArea, start);
   settingsWindow?.webContents.send('ocr-area-changed', ocrArea);
   updateDeveloperOcrZone(settings);
+  if (profileSettings) {
+    updateNearSourceSettings(settings);
+    if (settings.displayMode === 'panel') hideNearSourceOverlay();
+    for (const win of [mainWindow, settingsWindow]) win?.webContents.send('apply-ui-settings', settings);
+  }
   return ocrArea;
-});
+}
 
 handleIpc('cancel-ocr-area', () => {
   selectionWindow?.close();
@@ -1312,7 +1345,7 @@ handleIpc('cancel-ocr-area', () => {
 
 handleIpc('translate', async (_event, text, scope, history) => {
   const previous = scope === 'reading-history'
-    ? (Array.isArray(history) ? history.slice(-2).filter(line=>typeof line === 'string').map(line=>line.slice(-1600)) : [])
+    ? (Array.isArray(history) ? history.slice(-10).filter(line=>typeof line === 'string').map(line=>line.slice(-1600)) : [])
     : undefined;
   return translateToSelectedLanguage(text, scope || null, previous);
 });
@@ -1325,10 +1358,10 @@ handleIpc('open-cambridge', (_event, term) => {
 });
 handleIpc('speak-english', (_event, input) => voice.speak(input));
 
-handleIpc('adapt-english', async (_event, text, level) => {
+handleIpc('adapt-english', async (_event, text, level, hints) => {
   if (UI_SMOKE && !process.env.READER_SMOKE) return '';
   if (!reader.available()) return { unavailable: true };
-  const value = await reader.adapt(text, level);
+  const value = await reader.adapt(text, level, loadUiSettings().personalizeEnglish ? hints : []);
   return reader.failed ? { unavailable: true, failed: true } : value;
 });
 handleIpc('dialogue-reading', (_event, source, variant, russian) => {
@@ -1366,6 +1399,7 @@ handleIpc('get-phonetic', async (_event, word) => {
 handleIpc('study-cards', async () => progress.list(await readDictionary(), true));
 handleIpc('study-grade', async (_event, entry, correct) => {
   const result = await progress.grade(entry, correct);
+  mainWindow?.webContents.send('dictionary-changed');
   dictionaryWindow?.webContents.send('dictionary-changed');
   return result;
 });
@@ -1393,6 +1427,7 @@ handleIpc('dictionary-add', async (_event, entry) => {
     return [...entries, nextEntry];
   });
   if (result.added) dictionaryWindow?.webContents.send('dictionary-changed');
+  if (result.added) mainWindow?.webContents.send('dictionary-changed');
   return result;
 });
 
@@ -1404,6 +1439,7 @@ handleIpc('dictionary-delete', async (_event, id) => {
     return entries.filter(entry => entry.id !== id);
   });
   if (removed) await progress.remove(removed);
+  if (removed) mainWindow?.webContents.send('dictionary-changed');
   dictionaryWindow?.webContents.send('dictionary-changed');
   return { success: true };
 });
@@ -1499,7 +1535,20 @@ handleIpc('export-dictionary', async (_event, entries, format) => {
 });
 
 let continuousOcr = false;
-handleIpc('set-continuous-ocr', (_event, running) => {
+handleIpc('set-continuous-ocr', (event, running, search) => {
+  if (running === true && search === true && event.sender === mainWindow?.webContents) {
+    const remember = Boolean(manualOcrArea);
+    manualOcrArea = manualOcrAnchorBoundsDip = null;
+    stopAutomaticTracking(false);
+    continuousOcr = true;
+    sceneContext.reset();
+    pendingFrames.clear();
+    lastRecognition = null;
+    subtitleAreaTracker.dispatch('screenChanged');
+    scheduleTrackedSearch(0);
+    if (remember) return uiSettingsStore.update(settings=>({...settings,autoSubtitles:true})).then(()=>true);
+    return true;
+  }
   if (continuousOcr === running) return;
   continuousOcr = running === true;
   frameChangeDetector.reset();
@@ -1697,7 +1746,8 @@ async function findSubtitleArea({ tracking = false } = {}) {
     });
     if (requestId !== subtitleDetectionRequestId) return { ok: false, error: 'STALE_DETECTION' };
     const captureMs = performance.now() - captureStartedAt;
-    const source = sources.find((entry) => entry.display_id === String(display.id)) || sources[0];
+    const source = sources.find((entry) => entry.display_id === String(display.id)) ||
+      (sources.length === 1 && !sources[0].display_id ? sources[0] : null);
     if (!source) {
       detectedSubtitleBoundsDip = null;
       detectedSubtitleDisplayId = null;
@@ -1729,7 +1779,9 @@ async function findSubtitleArea({ tracking = false } = {}) {
     if (validation.valid && (validation.status === 'accepted-low-confidence' || (result.bestCandidate.score || 0) < 70)) {
       await new Promise((resolve) => setTimeout(resolve, 180));
       const secondSources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: Math.round(display.size.width * scale), height: Math.round(display.size.height * scale) } });
-      const secondSource = secondSources.find((entry) => entry.display_id === String(display.id)) || secondSources[0];
+      if (requestId !== subtitleDetectionRequestId) return { ok:false,error:'STALE_DETECTION' };
+      const secondSource = secondSources.find((entry) => entry.display_id === String(display.id)) ||
+        (secondSources.length === 1 && !secondSources[0].display_id ? secondSources[0] : null);
       if (secondSource) {
         const secondSize = secondSource.thumbnail.getSize(); const secondImage = maskedScreenshot(secondSource.thumbnail, display);
         const secondResult = detectSubtitleArea(secondImage); const secondArea = secondResult.bestCandidate ? buildSubtitleEnvelope(secondImage, clampCaptureArea(secondResult.bestCandidate, secondSize)) : null;
@@ -1739,8 +1791,15 @@ async function findSubtitleArea({ tracking = false } = {}) {
       } else validation = { ...validation, valid: false, reason: 'second-frame-unavailable' };
     }
     if (requestId !== subtitleDetectionRequestId) return { ok: false, error: 'STALE_DETECTION' };
+    if (tracking && result.found && validation.valid && roundTrip.valid) {
+      // A clock or HUD can pass the visual detector. Check the candidate locally
+      // before locking on to it or sending any text to the translation pipeline.
+      const ok = await confirmAutomaticSubtitle(screenshot,candidateBeforeValidation);
+      if (requestId !== subtitleDetectionRequestId || !continuousOcr || selectionWindow) return {ok:false,error:'STALE_DETECTION'};
+      if (!ok) validation = {...validation,valid:false,reason:'no-english-subtitle'};
+    }
     const detectorCandidate = result.bestCandidate && detectorSize.width ? { x: Math.round(result.bestCandidate.x * detectorSize.width / imageSize.width), y: Math.round(result.bestCandidate.y * detectorSize.height / imageSize.height), width: Math.round(result.bestCandidate.width * detectorSize.width / imageSize.width), height: Math.round(result.bestCandidate.height * detectorSize.height / imageSize.height) } : null;
-    lastDetectionSample = {
+    if (!tracking || developerMode) lastDetectionSample = {
       sourceImage: () => source.thumbnail.toPNG(), candidateImage: candidateBeforeValidation && validation.valid ? () => source.thumbnail.crop(candidateBeforeValidation).toPNG() : null,
       status: { displayId: display.id, displayDipBounds: display.bounds, scaleFactor: scale, captureImage: imageSize, detectorImage: detectorSize, detectorArea: detectorCandidate, captureArea: candidateBeforeValidation, displayDipArea: candidateDip, activeOcrCaptureArea: getActiveOcrArea()?.area || null, activeOcrDisplayDipArea: getActiveOcrArea()?.anchorBoundsDip || null, validation, coordinateRoundTrip: roundTrip, secondFrameConfirmed: confirmedBySecondFrame, accepted: Boolean(result.found && validation.valid && roundTrip.valid), detectorLevel: result.metrics.fallbackUsed ? 1024 : 640 }
     };
@@ -1781,11 +1840,35 @@ async function findSubtitleArea({ tracking = false } = {}) {
     subtitleTrackingMetrics.recentGlobalSearches = subtitleTrackingMetrics.recentGlobalSearches.filter((time) => performance.now() - time < 60000);
     subtitleTrackingMetrics.totalSearchMs += duration;
     subtitleDetectionBusy = false;
-    if (tracking && subtitleAreaTracker.state === STATES.LOST) scheduleTrackedSearch();
+    if (subtitleAreaTracker.state === STATES.LOST) scheduleTrackedSearch();
   }
 }
 
+async function confirmAutomaticSubtitle(image,area) {
+  const center = (area.x + area.width/2) / image.width;
+  if (center < 0.25 || center > 0.75 || area.y+area.height/2 < image.height*0.42 ||
+      area.height > image.height*0.25 || area.width*area.height > 3500000) return false;
+  const pixels = Buffer.alloc(area.width*area.height*4);
+  for (let y=0;y<area.height;y++) {
+    const start = ((area.y+y)*image.width+area.x)*4;
+    image.data.copy(pixels,y*area.width*4,start,start+area.width*4);
+  }
+  const frame = prepareSubtitleFrame({...area,data:pixels});
+  if (frame.empty) return false;
+  const {data} = await screenOcrWorker.recognize(frame.image,{requestId:'auto-preview'});
+  const text = cleanOcrText(data.text);
+  return data.confidence >= 55 && !hasOcrNoise(text) && evaluateOcrResult({text,confidence:data.confidence}).accepted;
+}
+
 function acceptTrackedCandidate(candidate, captureSize, display) {
+  // The next line is often wider than the first one. Keep the same narrow
+  // vertical band, with room for a longer centred sentence.
+  const center = (candidate.x + candidate.width/2)/captureSize.width;
+  if (Math.abs(center-0.5) <= 0.16 && candidate.width < captureSize.width*0.66) {
+    const left = Math.min(candidate.x,Math.floor(captureSize.width*0.17));
+    const right = Math.max(candidate.x+candidate.width,Math.ceil(captureSize.width*0.83));
+    candidate = {...candidate,x:left,width:right-left};
+  }
   const candidateDip = captureAreaToDisplayDipArea(candidate, captureSize, display.bounds);
   const previous = automaticOcrAnchorBoundsDip || lastAutomaticBoundsDip;
   if (previous && !isSimilarArea(previous, candidateDip)) {
@@ -1801,12 +1884,14 @@ function acceptTrackedCandidate(candidate, captureSize, display) {
   return true;
 }
 
-function scheduleTrackedSearch() {
+function scheduleTrackedSearch(delay = automaticOcrArea ? 2000 : 1000) {
   if (!continuousOcr || subtitleDetectionBusy || subtitleDetectionRetryTimer || subtitleAreaTracker.state !== STATES.LOST) return;
   subtitleDetectionRetryTimer = setTimeout(async () => {
     subtitleDetectionRetryTimer = null;
-    if (subtitleAreaTracker.state === STATES.LOST) await findSubtitleArea({ tracking: true });
-  }, 2000);
+    if (!continuousOcr || subtitleAreaTracker.state !== STATES.LOST) return;
+    if (selectionWindow || captureWindow || subtitleDetectionBusy) { scheduleTrackedSearch(); return; }
+    await findSubtitleArea({ tracking: true });
+  }, delay);
 }
 
 handleIpc('find-subtitle-area', () => findSubtitleArea());

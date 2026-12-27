@@ -146,7 +146,7 @@ for (const [file, method] of [['select', 'completeOcrArea'], ['capture-select', 
 test('first confirmed quick selection starts once and moves secondary actions into the menu', async t => {
   const h = rendererHarness(t, 'renderer/main/index.html', { captureScreenSubtitleFrame: async () => null });
   await h.flush();
-  click(h, 'playPause');
+  click(h, 'selectOcrArea');
   assert.ok(h.calls.some(([name, start]) => name === 'selectOcrArea' && start === true));
   h.events.onOcrAreaChanged({ width: 320, height: 80 }, true);
   await h.flush();

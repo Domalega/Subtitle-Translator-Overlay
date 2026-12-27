@@ -7,8 +7,8 @@ A Windows app that reads English text from your screen and shows translations in
 ## How to use
 
 1. Extract the ZIP and run `Subtitle Translator Overlay.exe`.
-2. Click **Choose subtitle area**, position the frame over the subtitles and press **Enter**.
-3. Use **Start translation** and **Stop translation** to resume or pause.
+2. Click **Start translation** to find English subtitles on the primary screen. If you have a saved area, click **Find automatically**.
+3. Use **Select manually** for unusual layouts. Click **Stop translation** to pause.
 4. Choose a language in **Settings → Translation** and a display mode in **Settings → Display**.
 5. Press **Ctrl+Shift+T** for a single translation or **Ctrl+Shift+D** for game dialogue.
 

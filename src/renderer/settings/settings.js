@@ -26,6 +26,37 @@ function addTranslationSelect(id, title, labels) {
   return control;
 }
 
+function addProfileControls() {
+  const group = document.createElement('div');
+  group.className = 'fieldGroup';
+  const label = document.createElement('label');
+  const title = document.createElement('span');
+  title.dataset.i18n = 'profiles.label';
+  title.textContent = window.I18n.t(title.dataset.i18n);
+  const list = document.createElement('select');
+  list.id = 'profileList';
+  label.append(title,list);
+  const name = document.createElement('input');
+  name.id = 'profileName';
+  name.type = 'text';
+  name.setAttribute('data-i18n-placeholder','profiles.label');
+  name.setAttribute('data-i18n-aria-label','profiles.label');
+  name.maxLength = 60;
+  name.placeholder = title.textContent;
+  name.setAttribute('aria-label',title.textContent);
+  const actions = document.createElement('div');
+  for (const action of ['Save','Apply','Delete']) {
+    const button = document.createElement('button');
+    button.id = 'profile'+action;
+    button.dataset.i18n = 'profiles.'+action.toLowerCase();
+    button.textContent = window.I18n.t(button.dataset.i18n);
+    actions.append(button);
+  }
+  group.append(label,name,actions);
+  $('selectOcrArea').parentElement.after(group);
+}
+addProfileControls();
+
 const provider = addTranslationSelect('subtitleTranslation','subtitle.provider',{auto:'subtitle.auto',local:'subtitle.local'});
 const gender = addTranslationSelect('voiceGender','speech.voice',{female:'speech.female',male:'speech.male'});
 // Keep the existing shared preference so a selected voice survives upgrades.
@@ -91,13 +122,29 @@ window.overlayApi.onModelProgress(renderModel);
 requestModel('status');
 
 
+const personalLabel = document.createElement('label');
+personalLabel.className = 'check';
+const personalToggle = document.createElement('input');
+personalToggle.type = 'checkbox';
+personalToggle.id = 'personalizeEnglish';
+const personalText = document.createElement('span');
+personalText.dataset.i18n = 'study.personal';
+personalText.textContent = window.I18n.t('study.personal');
+personalLabel.append(personalToggle,personalText);
+$('deleteConfirmToggle').closest('label').before(personalLabel);
+
 let savedSettings = {}, uiSettingSaveQueue = Promise.resolve();
 const numericKeys = ['fontScale','contextCount','nearSourceFontSize','nearSourceVerticalOffset','nearSourceMaxWidth','nearSourceMaxLines'];
-const checkboxKeys = ['deleteConfirm','developerMode'];
-const controls = { subtitleTranslation:'subtitleTranslation', targetLanguage:'targetLanguageSelect', locale:'localeSelect', theme:'themeSelect', font:'fontSelect', fontScale:'fontScale', displayMode:'displayMode', nearSourcePlacement:'nearSourcePlacement', nearSourceFontSize:'nearSourceFontSize', nearSourceVerticalOffset:'nearSourceVerticalOffset', nearSourceMaxWidth:'nearSourceMaxWidth', nearSourceMaxLines:'nearSourceMaxLines', nearSourceBackgroundOpacity:'nearSourceBackgroundOpacity', deleteConfirm:'deleteConfirmToggle', developerMode:'developerModeToggle', contextCount:'contextCountSelect' };
+const checkboxKeys = ['personalizeEnglish','deleteConfirm','developerMode'];
+const controls = { personalizeEnglish:'personalizeEnglish', subtitleTranslation:'subtitleTranslation', targetLanguage:'targetLanguageSelect', locale:'localeSelect', theme:'themeSelect', font:'fontSelect', fontScale:'fontScale', displayMode:'displayMode', nearSourcePlacement:'nearSourcePlacement', nearSourceFontSize:'nearSourceFontSize', nearSourceVerticalOffset:'nearSourceVerticalOffset', nearSourceMaxWidth:'nearSourceMaxWidth', nearSourceMaxLines:'nearSourceMaxLines', nearSourceBackgroundOpacity:'nearSourceBackgroundOpacity', deleteConfirm:'deleteConfirmToggle', developerMode:'developerModeToggle', contextCount:'contextCountSelect' };
 function setStatus(message, error=false) { statusElement.textContent=message; statusElement.hidden=!message; statusElement.classList.toggle('notice',error); }
 function applySettings(settings) {
   savedSettings={...settings};
+  const list = $('profileList');
+  const previous = list.value;
+  list.replaceChildren(...(settings.subtitleProfiles || []).map(({name})=>new Option(name,name)));
+  if ([...list.options].some(option=>option.value===previous)) list.value=previous;
+  $('profileApply').disabled = $('profileDelete').disabled = !list.value;
   window.Appearance.apply(settings);
   window.Themes.apply(document,settings.theme); document.body.dataset.theme=window.Themes.normalizeId(settings.theme);
   for(const [key,id] of Object.entries(controls)) { if(settings[key]===undefined) continue; if(checkboxKeys.includes(key)) $(id).checked=settings[key]; else $(id).value=key==='nearSourceBackgroundOpacity' ? Math.round(settings[key]*100) : settings[key]; }
@@ -143,6 +190,23 @@ $('gameHotkey').addEventListener('keydown',async event=>{
   catch(error) { $('gameHotkey').value=(savedSettings.hotkey||'CommandOrControl+Shift+T').replace('CommandOrControl','Ctrl'); setStatus(error.message,true); }
 });
 $('closeWindow').addEventListener('click',()=>window.overlayApi.closeCurrentWindow());
+$('profileList').onchange = () => { $('profileName').value = $('profileList').value; };
+for (const action of ['Save','Apply','Delete']) {
+  $('profile'+action).onclick = async () => {
+    const list = $('profileList');
+    const name = action === 'Save' ? $('profileName').value.trim() : list.value;
+    try {
+      await uiSettingSaveQueue;
+      if (!await window.overlayApi.subtitleProfile(action.toLowerCase(),name)) {
+        return setStatus(window.I18n.t('profiles.error'),true);
+      }
+      applySettings(await window.overlayApi.getUiSettings());
+      if (action !== 'Delete') list.value=name;
+      $('profileName').value = list.value;
+      setStatus(window.I18n.t('profiles.done'));
+    } catch (error) { setStatus(error.message,true); }
+  };
+}
 $('selectOcrArea').addEventListener('click',()=>window.overlayApi.selectOcrArea().catch(error=>setStatus(error.message,true)));
 $('restoreSize').addEventListener('click',()=>window.overlayApi.restoreWindowSize().then(()=>setStatus(window.I18n.t("window.size.and.position.restored"))).catch(error=>setStatus(error.message,true)));
 $('resetDefaults').addEventListener('click',()=>window.Dialogs.show($('resetModal')));

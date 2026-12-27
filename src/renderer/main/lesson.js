@@ -10,6 +10,21 @@ window.createLessonPanel = function createLessonPanel(storage, api, refreshOverl
   const recent = [];
   let pages = [], index = 0, lesson, selection, revision = 0;
   const readings = new Map();
+  let vocabulary = new window.LearnerVocabulary();
+  let personalized = false, profileRevision = 0;
+  async function setPersonalization(enabled,force=false) {
+    if (enabled === personalized && !force) return;
+    personalized = enabled;
+    const id = ++profileRevision;
+    const cards = enabled ? await api.studyCards().catch(()=>[]) : [];
+    if (id !== profileRevision) return;
+    vocabulary = new window.LearnerVocabulary(Array.isArray(cards) ? cards : []);
+    readings.clear();
+    requested = '';
+    updateReading();
+    if (!panel.hidden) markVocabulary();
+  }
+  api.onDictionaryChanged(()=>{ if (personalized) setPersonalization(true,true); });
   let requested = '', activeReading = '', requestId = 0, modelHintLine = '';
   let current = null, override = '', historyRequest = 0;
   const review = window.createSceneReview(api, () => ({
@@ -38,7 +53,7 @@ window.createLessonPanel = function createLessonPanel(storage, api, refreshOverl
     if (pending?.english === english && !pending.russian && russian) {
       pending.russian = russian;
       if (pages[index] === pending) {
-        el('lessonTranslation').hidden = !toggle.checked;
+        el('lessonTranslation').hidden = !el('recall').hidden || !toggle.checked;
         el('lessonTranslation').querySelector('p').textContent = russian;
       }
     }
@@ -82,7 +97,7 @@ window.createLessonPanel = function createLessonPanel(storage, api, refreshOverl
       el('listenVariant').hidden = !canSpeak || !lesson.alternative;
       if (el('lessonVariant').textContent !== lesson.alternative) markChanges(lesson.source, lesson.alternative);
       el('lessonVariant').hidden = !lesson.alternative || !el('recall').hidden;
-      el('lessonTranslation').hidden = !toggle.checked || !page.russian;
+      el('lessonTranslation').hidden = !el('recall').hidden || !toggle.checked || !page.russian;
     }
   }
 
@@ -120,7 +135,9 @@ window.createLessonPanel = function createLessonPanel(storage, api, refreshOverl
       if (!parsed.curated && level !== 'Native' && parsed.words.length >= 2) {
         picker.setAttribute('aria-busy', 'true');
         picker.title = 'Готовлю вариант на английском…';
-        api.adaptEnglish(text, level).catch(() => ({ unavailable: true, failed: true })).then(value => {
+        const history = panel.hidden ? recent.filter(p=>p.scene===scene && p.english!==text).slice(-10).map(p=>p.english) : lesson.history;
+        const hints = personalized ? vocabulary.match(text,parsed.words,window.WordSenses.find(text,history)) : [];
+        api.adaptEnglish(text, level, hints.slice(0,8)).catch(() => ({ unavailable: true, failed: true })).then(value => {
           if (id !== requestId) return;
           picker.setAttribute('aria-busy', 'false');
           picker.removeAttribute('title');
@@ -209,7 +226,7 @@ window.createLessonPanel = function createLessonPanel(storage, api, refreshOverl
     voice.stop();
     const page = pages[index];
     lesson = analyze(page.english, picker.value);
-    lesson.history = pages.slice(0,index).filter(p=>p.scene === page.scene).slice(-2).map(p=>p.english);
+    lesson.history = pages.slice(0,index).filter(p=>p.scene === page.scene).slice(-10).map(p=>p.english);
     lesson.entries = window.WordSenses.find(lesson.source,lesson.history);
     const contextHit = lesson.entries.find(hit => hit.start === lesson.focus?.start && hit.end === lesson.focus?.end);
     if (contextHit) lesson.focus = contextHit;
@@ -218,8 +235,6 @@ window.createLessonPanel = function createLessonPanel(storage, api, refreshOverl
     el('nextLine').disabled = index === pages.length - 1;
     el('previousLine').hidden = el('nextLine').hidden = pages.length === 1;
     el('lineNumber').textContent = page === example ? 'Пример' : (index + 1) + ' / ' + pages.length;
-    el('rephrase').hidden = !lesson.quiz || levels.indexOf(picker.value) < 3 ||
-      !/официаль|разговор|непринуждён/.test(lesson.quiz.prompt);
     el('rephrase').open = false;
     el('rephraseTask').textContent = lesson.quiz?.prompt || '';
     el('rephraseInput').value = el('rephraseResult').textContent = '';
@@ -249,6 +264,38 @@ window.createLessonPanel = function createLessonPanel(storage, api, refreshOverl
       .catch(() => { el('lessonNote').textContent = 'Прогресс не сохранён. Проверьте доступ к папке data.'; });
   }
 
+  for (const id of ['markTerms','reduceHints']) {
+    const control = el(id);
+    control.checked = storage.getItem(id) === 'on';
+    control.onchange = () => {
+      storage.setItem(id,control.checked ? 'on' : 'off');
+      markVocabulary();
+    };
+  }
+
+  function markVocabulary() {
+    if (!lesson) return;
+    const matches = vocabulary.match(lesson.source,lesson.words,lesson.entries);
+    const entries = [...lesson.entries,...lesson.hits].sort((a,b)=>b.text.length-a.text.length);
+    for (const button of source.querySelectorAll('button[data-offset]')) {
+      const start = Number(button.dataset.offset);
+      const match = matches.find(item=>start>=item.start && start<item.end);
+      const word = {start,end:start+button.textContent.length,text:button.textContent};
+      const annotation = el('markTerms').checked &&
+        vocabulary.annotation(word,matches,entries,picker.value,el('reduceHints').checked);
+      if (match) {
+        button.dataset.study = match.state;
+        button.title = match.state === 'known' ? 'Знакомое · два успешных повторения или больше' : 'Изучаю';
+      } else if (annotation) {
+        button.dataset.study = annotation;
+        button.title = annotation === 'phrase' ? 'Устойчивое выражение' : 'Возможно новое слово';
+      } else {
+        delete button.dataset.study;
+        button.removeAttribute('title');
+      }
+    }
+  }
+
   function showSource() {
     source.replaceChildren();
     let offset = 0;
@@ -271,9 +318,13 @@ window.createLessonPanel = function createLessonPanel(storage, api, refreshOverl
       offset = word.end;
     }
     source.append(lesson.source.slice(offset));
+    markVocabulary();
     el('lessonVariant').hidden = !lesson.alternative;
     el('lessonNotes').hidden = false;
     el('recall').hidden = true;
+    el('lessonHints').hidden = false;
+    el('rephrase').hidden = !lesson.quiz || levels.indexOf(picker.value) < 3 ||
+      !/официаль|разговор|непринуждён/.test(lesson.quiz.prompt);
     el('practice').hidden = !lesson.focus;
   }
 
@@ -404,6 +455,7 @@ window.createLessonPanel = function createLessonPanel(storage, api, refreshOverl
     source.textContent = window.EnglishLesson.mask(lesson.source, selection);
     el('lessonVariant').hidden = el('lessonNotes').hidden = el('practice').hidden = true;
     el('recall').hidden = false;
+    el('lessonTranslation').hidden = el('lessonHints').hidden = el('rephrase').hidden = true;
     el('recallResult').textContent = el('recallAnswer').value = '';
     el('recallAnswer').focus();
   }
@@ -411,6 +463,7 @@ window.createLessonPanel = function createLessonPanel(storage, api, refreshOverl
   function reveal(correct) {
     if (!el('recallResult').textContent) recordAnswer(selection, correct);
     showSource();
+    el('lessonTranslation').hidden = !toggle.checked || !pages[index]?.russian;
     select(selection);
     const typed = el('recallAnswer').value.trim();
     const compared = typed ? ' Твой вариант — ' + typed + '.' : '';
@@ -426,7 +479,9 @@ window.createLessonPanel = function createLessonPanel(storage, api, refreshOverl
       const typed = normalize(el('recallAnswer').value).split(' ');
       const expected = normalize(selection.text).split(' ');
       const at = expected.findIndex((word, i) => word !== typed[i]);
-      const hint = at < 0 ? 'Убери лишние слова в конце.' :
+      const mode = el('reduceHints').checked ? vocabulary.recallHint(lesson,selection,picker.value) : 'letter';
+      const hint = mode === 'none' ? '' : at < 0 ? 'Убери лишние слова в конце.' :
+        mode === 'position' ? 'Проверь слово №' + (at + 1) + '.' :
         'Слово №' + (at + 1) + ' начинается с «' + expected[at][0] + '».';
       el('recallResult').textContent = 'Попробуй ещё раз. ' + hint;
     }
@@ -488,7 +543,7 @@ window.createLessonPanel = function createLessonPanel(storage, api, refreshOverl
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && !panel.hidden) close();
   });
-  return { resetScene:()=>{ scene++; }, update, remember, overlayText, translationEnabled: () => opener.hidden || toggle.checked, dialogueReading: () => api.dialogueReading(
+  return { setPersonalization, resetScene:()=>{ scene++; }, update, remember, overlayText, translationEnabled: () => opener.hidden || toggle.checked, dialogueReading: () => api.dialogueReading(
     current?.english || '', activeReading, opener.hidden || toggle.checked
   ) };
 };

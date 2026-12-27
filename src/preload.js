@@ -23,7 +23,7 @@ contextBridge.exposeInMainWorld('overlayApi', {
   explainTerm: input => ipcRenderer.invoke('explain-term', input),
   openCambridge: term => ipcRenderer.invoke('open-cambridge', term),
   speakEnglish: input => ipcRenderer.invoke('speak-english', input),
-  adaptEnglish: (text, level) => ipcRenderer.invoke('adapt-english', text, level),
+  adaptEnglish: (text, level, hints) => ipcRenderer.invoke('adapt-english', text, level, hints),
   dialogueReading: (source, variant, russian) => ipcRenderer.invoke('dialogue-reading', source, variant, russian),
   translateCurrent: text => ipcRenderer.invoke('translate-current', text),
   translateText: (text, sourceLanguage, targetLanguage, scope) => ipcRenderer.invoke('translate-text', text, sourceLanguage, targetLanguage, scope),
@@ -35,7 +35,7 @@ contextBridge.exposeInMainWorld('overlayApi', {
   dictionaryDelete: (id) => ipcRenderer.invoke('dictionary-delete', id),
   getContextSentences: (word, targetLanguage) => ipcRenderer.invoke('get-context-sentences', word, targetLanguage),
   exportDictionary: (entries, format) => ipcRenderer.invoke('export-dictionary', entries, format),
-  setContinuousOcr: running => ipcRenderer.invoke('set-continuous-ocr', running === true),
+  setContinuousOcr: (running, search) => ipcRenderer.invoke('set-continuous-ocr', running === true, search === true),
   captureScreenSubtitleFrame: (captureMode) => ipcRenderer.invoke('capture-screen-subtitle-frame', captureMode === 'manual' ? 'manual' : 'automatic'),
   recognizeScreenSubtitleFrame: frame => ipcRenderer.invoke('recognize-screen-subtitle-frame', {
     id: Number(frame?.id), generation: Number(frame?.generation), areaRevision: Number(frame?.areaRevision)
@@ -48,6 +48,7 @@ contextBridge.exposeInMainWorld('overlayApi', {
   findSubtitleArea: () => ipcRenderer.invoke('find-subtitle-area'),
   useDetectedSubtitleArea: () => ipcRenderer.invoke('use-detected-subtitle-area'),
   stopAutoTracking: () => ipcRenderer.invoke('stop-auto-tracking'),
+  subtitleProfile: (action, name) => ipcRenderer.invoke('subtitle-profile', action, name),
   selectOcrArea: (start = false) => ipcRenderer.invoke('select-ocr-area', start === true),
   completeOcrArea: (area) => ipcRenderer.invoke('complete-ocr-area', area),
   cancelOcrArea: () => ipcRenderer.invoke('cancel-ocr-area'),

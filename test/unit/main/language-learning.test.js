@@ -47,10 +47,10 @@ test('pronunciation chooses past read, verb record, articles and numbers',()=>{
 test('history does not cross sources, duplicate frames, long pauses or resets',()=>{
   const ctx = new SceneContext();
   for (const [i,text] of ['one','two','three'].entries()) ctx.next(text,'screen',i);
-  assert.deepEqual(ctx.next('four','screen',4),['two','three']);
-  assert.deepEqual(ctx.next('four','screen',5),['two','three']);
+  assert.deepEqual(ctx.next('four','screen',4),['one','two','three']);
+  assert.deepEqual(ctx.next('four','screen',5),['one','two','three']);
   for(let i=0;i<11;i++) ctx.next(String(i),'screen',i+6);
-  assert.deepEqual(ctx.next('final','screen',18),['9','10']);
+  assert.deepEqual(ctx.next('final','screen',18),Array.from({length:10},(_,i)=>String(i+1)));
   assert.deepEqual(ctx.next('five','game',6),[]);
   assert.deepEqual(ctx.next('six','game',50000),[]);
   ctx.reset();

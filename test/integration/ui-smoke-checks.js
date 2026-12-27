@@ -56,7 +56,7 @@ async function runUiSmokeTest({app,mainWindow,createToolWindow,createSelectionWi
     check(await evaluate(mainWindow,"document.activeElement.id === 'recallAnswer' && ['.lessonBar','.lessonContent'].every(selector=>{const el=document.querySelector(selector);return el.scrollWidth<=el.clientWidth+1})"), 'Lesson exercise overflows the minimum window');
     await evaluate(mainWindow,"document.getElementById('lessonBack').click()");
     mainWindow.setSize(980,360);
-    check(await evaluate(mainWindow, "document.querySelector('.scene').naturalWidth > 0 && document.querySelector('.results').hidden && !document.getElementById('selectOcrArea').hidden && document.getElementById('playLabel').textContent===window.I18n.t('start.translation')"),'Missing automatic start or manual fallback');
+    check(await evaluate(mainWindow, "document.querySelector('.scene').naturalWidth > 0 && document.querySelector('.results').hidden && document.getElementById('selectOcrArea').hidden && document.getElementById('playLabel').textContent===window.I18n.t('choose.subtitle.area')"),'Missing selection guide or unexpected result actions');
     await evaluate(mainWindow, 'hasOcrArea=true; updateControls()');
     await screenshot(mainWindow,'ready-ru');
     await evaluate(mainWindow, "isOcrRunning=true; englishTextElement.textContent='Follow the river until you reach the old bridge.'; russianTextElement.textContent='Иди вдоль реки до старого моста.'; updateControls()");
@@ -252,7 +252,6 @@ async function runUiSmokeTest({app,mainWindow,createToolWindow,createSelectionWi
     getSelectionWindow()?.close();
     getCaptureWindow()?.close();
     await settle();
-    await require('./auto-search-smoke')(mainWindow,evaluate);
   }catch(error){failures.push(error.stack||error.message);}
   if(failures.length){console.error('UI smoke test failed:\n'+failures.join('\n'));app.exit(1);}else{console.log('UI smoke test passed. Previews: '+screenshotRoot);app.exit(0);}
 }

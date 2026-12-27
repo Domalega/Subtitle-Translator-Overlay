@@ -36,7 +36,7 @@ class TranslationService {
     if (!sourceText.trim()) return '';
     const scene = sourceLanguage === 'en' && targetLanguage === 'ru' &&
       (Array.isArray(options.context) || options.mode === 'local');
-    const history = scene && Array.isArray(options.context) ? options.context.slice(-10) : [];
+    const history = scene && Array.isArray(options.context) ? options.context.slice(-2) : [];
     const mode = scene ? options.mode || 'auto' : 'network';
     const key = scene ? JSON.stringify([mode,this.deepLKey ? 'deepl' : 'default',history,sourceText]) :
       this.cacheKey(sourceText, sourceLanguage, targetLanguage);
@@ -66,7 +66,7 @@ class TranslationService {
               const reply = await this.fetch('https://' + host + '/v2/translate', {
                 method:'POST', redirect:'error', signal:AbortSignal.any([networkSignal,AbortSignal.timeout(2400)]),
                 headers:{'Content-Type':'application/json',Authorization:'DeepL-Auth-Key ' + this.deepLKey},
-                body:JSON.stringify({text:[sourceText],source_lang:'EN',target_lang:'RU',context:history.slice(-2).join('\n').slice(-1500)})
+                body:JSON.stringify({text:[sourceText],source_lang:'EN',target_lang:'RU',context:history.join('\n').slice(-1500)})
               });
               const value = reply.ok && (await reply.json()).translations?.[0]?.text;
               if (value && consistent(sourceText,value)) return value;

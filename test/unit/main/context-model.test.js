@@ -74,7 +74,7 @@ test('a later line cancels in-flight local inference',async()=>{
 });
 
 test('translation prompt and response validation keep scene context out of the result',()=>{
-  const prompt = translationMessages(line,['stale','second',...Array(8).fill('Next.'),car])[1].content;
+  const prompt = translationMessages(line,['stale','second',car])[1].content;
   assert.match(prompt,/second/);
   assert.doesNotMatch(prompt,/stale/);
   assert.ok(prompt.endsWith('Line: '+line));

@@ -35,4 +35,5 @@
     <path stroke="#b8e7ff" stroke-width="2.5" stroke-linecap="round" d="M57 128v-6a4 4 0 0 1 4-4h7m184 0h7a4 4 0 0 1 4 4v6m0 23v6a4 4 0 0 1-4 4h-7m-184 0h-7a4 4 0 0 1-4-4v-6"/>
     <path stroke="#edf4ff" stroke-width="5" stroke-linecap="round" d="M85 133h27m10 0h53m10 0h16m10 0h24m-127 13h47m10 0h13m10 0h24"/>
   </g>
+  <path fill="#fff" stroke="#132144" stroke-width="2.5" stroke-linejoin="round" d="m253 146 8 33 7-9 11 13 6-5-11-13 12-4Z"/>
 </svg>

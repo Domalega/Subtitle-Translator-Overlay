@@ -29,7 +29,6 @@ let isRunning = false;
 let tickHandle = null;
 let isOcrRunning = false;
 let hasOcrArea = false;
-let automaticArea = false;
 const CANDIDATE_TIMEOUT_MS = 180;
 const EMPTY_FRAME_THRESHOLD = 3;
 const HOLD_CLEAR_MS = 1200;
@@ -293,13 +292,13 @@ async function toggleRussian(enabled) {
 const screenOcrCoordinator = new ScreenOcrCoordinator({
   output: outputRouter,
   stabilizer: new SubtitleStabilizer({ emptyFrameThreshold: EMPTY_FRAME_THRESHOLD }),
-  captureFrame: (_generation, options) => hasOcrArea ? window.overlayApi.captureScreenSubtitleFrame(options?.captureMode) : null,
+  captureFrame: (_generation, options) => window.overlayApi.captureScreenSubtitleFrame(options?.captureMode),
   recognizeFrame: (frame) => window.overlayApi.recognizeScreenSubtitleFrame(frame),
   translate: (text, options) => translate(text, options),
   translationEnabled: () => lessonPanel.translationEnabled(),
-  hasOcrArea: () => hasOcrArea || isOcrRunning,
+  hasOcrArea: () => hasOcrArea,
   onRunningChange: (running) => {
-    window.overlayApi.setContinuousOcr(running, running && !hasOcrArea).catch(error => notify(error.message));
+    window.overlayApi.setContinuousOcr(running).catch(error => notify(error.message));
     if (running) setRunning(false);
     isOcrRunning = running;
     updateControls();
@@ -321,6 +320,7 @@ playPauseButton.addEventListener('click', () => {
     window.overlayApi.setGameModeEnabled(false).catch(error => notify(error.message));
     return;
   }
+  if (!hasOcrArea) { chooseArea(true); return; }
   if (isGameMode) { resumeSubtitles().catch(error=>notify(error.message)); return; }
   if (isOcrRunning) screenOcrCoordinator.stop(window.I18n.t("stopped"));
   else { notify(''); screenOcrCoordinator.start(); }
@@ -331,7 +331,6 @@ dictionaryOpenButton.addEventListener('click', () => window.overlayApi.openDicti
 settingsToggleButton.addEventListener('click', () => window.overlayApi.openSettingsWindow());
 
 window.overlayApi.onApplyUiSetting(({ key, value }) => {
-  if (key === 'personalizeEnglish') lessonPanel.setPersonalization(value === true);
   if (key === 'font' || key === 'locale') window.Appearance.apply({[key]:value});
   if (key === 'targetLanguage') applyTargetLanguage(value);
   if (key === 'displayMode') outputRouter.setDisplayMode(value);
@@ -353,7 +352,6 @@ window.overlayApi.onApplyUiSetting(({ key, value }) => {
 });
 
 window.overlayApi.onApplyUiSettings((settings) => {
-  if (settings.personalizeEnglish !== undefined) lessonPanel.setPersonalization(settings.personalizeEnglish === true);
   window.Appearance.apply(settings);
   applyTargetLanguage(settings.targetLanguage);
   outputRouter.setDisplayMode(settings.displayMode);
@@ -388,7 +386,6 @@ applyFont('system');
 async function loadInitSettings() {
   try {
     const s = await window.uiReady;
-    lessonPanel.setPersonalization(s.personalizeEnglish === true);
     applyTargetLanguage(s.targetLanguage);
     window.Themes.apply(document, s.theme); panel.dataset.theme = window.Themes.normalizeId(s.theme);
     storage.setItem('subtitle-overlay-theme', panel.dataset.theme);
@@ -417,9 +414,9 @@ function updateControls() {
   const hasOriginal = Boolean(englishTextElement.textContent.trim());
   const hasTranslation = Boolean(russianTextElement.textContent.trim());
   const showResult = editing || hasOriginal || hasTranslation;
-  const resume = resumeAfterManual && !capturePending && !editing && !dialogueLive;
+  const resume = hasOcrArea && resumeAfterManual && !capturePending && !editing && !dialogueLive;
   const live = isOcrRunning || dialogueLive;
-  const mode = live ? 'stop' : 'play';
+  const mode = live ? 'stop' : hasOcrArea ? 'play' : 'area';
   const t = window.I18n.t;
 
   lessonPanel.update({
@@ -435,32 +432,26 @@ function updateControls() {
   document.querySelector('.results').hidden = !showResult;
   if (!showResult) {
     document.getElementById('areaStatus').textContent = t(capturePending ? 'translate.an.area'
-      : dialogueLive ? 'capture.dialogue' : isOcrRunning ? 'watching.for.subtitles' : hasOcrArea ? 'subtitle.area.selected' : 'search.title');
+      : dialogueLive ? 'capture.dialogue' : isOcrRunning ? 'watching.for.subtitles' : hasOcrArea ? 'subtitle.area.selected' : 'translate.what.you.watch');
     document.getElementById('welcomeHint').textContent = t(capturePending ? 'capture.hint'
-      : isOcrRunning && !hasOcrArea ? 'search.wait' : live ? 'listening.hint' : hasOcrArea ? 'ready.hint' : 'search.hint');
+      : live ? 'listening.hint' : hasOcrArea ? 'ready.hint' : 'choose.the.english.subtitle.area.then.start.translating.into.russ');
   }
   document.getElementById('resultState').textContent = t(editing ? 'edit.original'
     : live ? 'translation.live' : resume ? 'translation.paused' : 'translation');
   playPauseButton.hidden = editing || resume;
   playPauseButton.disabled = capturePending || editing;
-  document.getElementById('playLabel').textContent = t(live ? 'stop.translation' : 'start.translation');
+  document.getElementById('playLabel').textContent = t(live ? 'stop.translation'
+    : hasOcrArea ? 'start.translation' : 'choose.subtitle.area');
   document.getElementById('resumeTranslation').hidden = !resume;
   captureButton.hidden = editing;
   captureButton.disabled = capturePending;
-  const menu = document.querySelector('#moreMenu > div');
-  const toolbar = document.querySelector('.toolbar');
-  if (captureButton.parentElement !== menu) menu.prepend(captureButton);
-  const manual = document.getElementById('selectOcrArea');
-  const search = document.getElementById('autoSearch');
-  const saved = hasOcrArea && !automaticArea;
-  const visible = saved ? search : manual;
-  const extra = saved ? manual : search;
-  if (extra.parentElement !== menu) menu.prepend(extra);
-  if (visible.parentElement !== toolbar) toolbar.append(visible);
-  manual.querySelector('span').textContent = t(saved ? 'change.area' : 'search.manual');
-  manual.hidden = editing || dialogueLive;
-  search.hidden = editing || dialogueLive || !hasOcrArea;
-  manual.disabled = search.disabled = capturePending;
+  const captureParent = document.querySelector(hasOcrArea ? '#moreMenu > div' : '.toolbar');
+  if (captureButton.parentElement !== captureParent) {
+    if (hasOcrArea) captureParent.prepend(captureButton);
+    else captureParent.append(captureButton);
+  }
+  document.getElementById('selectOcrArea').hidden = !hasOcrArea || editing;
+  document.getElementById('selectOcrArea').disabled = capturePending || dialogueLive;
   ocrOnceButton.hidden = !hasOcrArea;
   ocrOnceButton.disabled = capturePending || editing || isGameMode;
   document.getElementById('copyTranslation').hidden = editing || !hasTranslation || russianTextElement.textContent === t('translating');
@@ -480,7 +471,7 @@ async function resumeSubtitles() {
   await window.overlayApi.setGameModeEnabled(false);
   isGameMode = false; resumeAfterManual = false; outputRouter.setGameMode(false);
   notify('');
-  screenOcrCoordinator.start();
+  if (hasOcrArea) screenOcrCoordinator.start(); else chooseArea(true);
   updateControls();
 }
 async function beginCapture(mode) {
@@ -530,17 +521,7 @@ window.overlayApi.onCaptureResult(async data => {
   updateControls();
   if (data.dialogue && data.original) lessonPanel.dialogueReading();
 });
-document.getElementById('selectOcrArea').addEventListener('click', () => chooseArea(!hasOcrArea));
-document.getElementById('autoSearch').addEventListener('click', () => {
-  if (editing || capturePending || dialogueLive) return;
-  if (isOcrRunning) screenOcrCoordinator.stop('');
-  hasOcrArea = false;
-  automaticArea = false;
-  lessonPanel.resetScene();
-  outputRouter.clear();
-  if (isGameMode) resumeSubtitles().catch(error=>notify(error.message));
-  else { notify(''); screenOcrCoordinator.start(); }
-});
+document.getElementById('selectOcrArea').addEventListener('click', chooseArea);
 document.getElementById('resumeTranslation').addEventListener('click', () => resumeSubtitles().catch(error=>notify(error.message)));
 document.getElementById('editOriginal').addEventListener('click', () => {
   if(!englishTextElement.textContent.trim()) return;
@@ -610,20 +591,14 @@ window.overlayApi.onOcrProgress((event) => {
   }
 });
 
-window.overlayApi.onOcrAreaChanged((area, start, source) => {
-  const wasRunning = isOcrRunning;
-  const waiting = !hasOcrArea && wasRunning;
-  automaticArea = source === 'automatic';
-  hasOcrArea = Boolean(area && Number.isFinite(area.width) && Number.isFinite(area.height) && area.width > 0 && area.height > 0);
-  if (automaticArea && waiting && hasOcrArea) {
-    updateControls();
-    return;
-  }
+window.overlayApi.onOcrAreaChanged((area, start) => {
   lessonPanel.resetScene();
+  const wasRunning = isOcrRunning;
   screenOcrCoordinator.stop('');
+  hasOcrArea = Boolean(area && Number.isFinite(area.width) && Number.isFinite(area.height) && area.width > 0 && area.height > 0);
   statusElement.textContent = hasOcrArea ? window.I18n.t("ready.to.translate") : window.I18n.t("choose.a.subtitle.area.to.begin");
   updateControls();
-  if (wasRunning && (hasOcrArea || automaticArea) && !isGameMode) screenOcrCoordinator.start();
+  if (wasRunning && hasOcrArea && !isGameMode) screenOcrCoordinator.start();
   else if (start === true && hasOcrArea && !editing && !capturePending && !dialogueLive) {
     resumeSubtitles().catch(error => notify(error.message));
   }

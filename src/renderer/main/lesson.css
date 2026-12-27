@@ -105,10 +105,6 @@
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 13%, transparent);
 }
-#lessonSource button[data-study="learning"] {
-  text-decoration: underline dotted #d8952d 2px;
-  text-underline-offset: .16em;
-}
 #lessonSource:has(+ #lessonVariant:not([hidden])) { font-size: calc(17px * var(--font-scale)); font-weight: 400; }
 #lessonVariant { margin-top: 7px; font-size: calc(21px * var(--font-scale)); font-weight: 600; }
 #lessonVariant::before { content: attr(data-level); }

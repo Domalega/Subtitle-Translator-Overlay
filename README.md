@@ -4,8 +4,6 @@ A Windows app that reads English text from your screen and shows translations in
 
 **[Download for Windows](https://github.com/Domalega/Subtitle-Translator-Overlay/releases/latest)** · [Architecture](docs/architecture.md) · [Запуск и проверка 1.0](docs/releases/v1.0.0.md) · [План](docs/releases/v1.0.0-plan.md)
 
-The source tree includes automatic subtitle search and personal vocabulary support. Existing 1.0 downloads may still ask you to select an area.
-
 ## Workspace
 
 | Путь | Что здесь находится |
@@ -22,8 +20,8 @@ The source tree includes automatic subtitle search and personal vocabulary suppo
 ## How to use
 
 1. Extract the entire ZIP into a writable folder and run `Subtitle Translator Overlay.exe`. Qwen is optional. To add offline translation and graded English rewrites, go to **Settings → Translation → Qwen3.5-2B → Download**.
-2. Click **Start translation**. With no saved area, the app looks for English subtitles on the primary display and waits between lines.
-3. Use **Select manually** for unusual layouts. With a saved rectangle, click **Find automatically** to return to automatic search. **Stop translation** cancels the search.
+2. Click **Choose subtitle area** and position the frame over the English subtitles. Confirm with **Enter**.
+3. Click **Start translation** to use the saved area. **Stop translation** pauses capture.
 4. Choose your language in **Settings → Translation** and where translations appear in **Settings → Display**.
 5. Press **Ctrl+Shift+T** for a one-time capture. This action is also in the **…** menu. **Resume translation** returns to the running subtitle session.
 
@@ -35,10 +33,9 @@ Copy and edit actions are in **…**. The source is always visible. Select a wor
 
 - Сверху виден оригинал. Под ним крупно показан английский вариант с отметкой уровня. На A1–A2 используются простые слова и короткие предложения, на B1–B2 — более естественная разговорная речь, на C1–C2 — перефразировка с сохранением стиля. Native оставляет оригинал. Одинаковые строки не дублируются. Если вариант ещё готовится, модель недоступна или проверка не дала другого текста, под оригиналом видно пояснение.
 - Перевод открыт сразу. Нажмите **RU**, чтобы скрыть русский перевод реплики в окне, разборе и оверлее. Повторное нажатие возвращает перевод. Выбор сохраняется. При выключенном RU новые реплики обрабатываются локально без отправки в сервис перевода. В режиме «Авто» словарный запрос по нажатию на слово может потребовать сети. Во время теста подсказки временно скрыты.
-- В **Настройки → Перевод → Субтитры EN → RU** можно выбрать **Только локальная модель**. Модель учитывает до десяти предыдущих реплик той же сцены (до 700 символов контекста). При ошибке остаётся английский оригинал. В режиме **Авто** по умолчанию приложение получает сетевой перевод текущей реплики и сравнивает его с локальным вариантом, если есть контекст и установленная модель успела ответить.
+- В **Настройки → Перевод → Субтитры EN → RU** можно выбрать **Только локальная модель**. Модель учитывает до двух предыдущих реплик той же сцены (до 700 символов контекста). При ошибке остаётся английский оригинал. В режиме **Авто** по умолчанию приложение получает сетевой перевод текущей реплики и сравнивает его с локальным вариантом, если есть контекст и установленная модель успела ответить.
 - В **Разборе** нажмите на слово. Сначала идёт английское объяснение, если оно доступно, затем русский перевод. У знакомых выражений вроде *run out of* выделится весь оборот. **Только running** открывает отдельное слово. Если перевод зависит от ситуации, нажмите подходящее значение. Карточка с пометкой **ИИ** — предположение локальной модели. Кнопка **Cambridge ↗** открывает словарную статью в браузере.
 - **UK** и **US** сравнивают британское и американское произношение. Женский или мужской голос выбирается в **Настройки → Перевод → Голос озвучки**. Нажмите **1×** для замедления. Последний акцент используется для оригинала, адаптации и примеров. Локальные голоса встроены в EXE. Для неизвестных имён возможен переход на системный голос того же региона.
-- **Настройки → Словарь** позволяет отключить персонализацию. В «Разборе» пунктиром отмечены изучаемые слова из словаря и упражнений. После двух успешных повторений с интервалом отметка исчезает, ошибка возвращает её. Локальная модель получает подсказку сохранять знакомые выражения и упрощать трудные. Готовые варианты и Native остаются прежними.
 - **На слух** воспроизводит реплику. Введите слова под указанными номерами и нажмите Enter. Если не расслышали, повторите любой акцент. Исходная реплика появится после ответа.
 - Нажмите на слово для перевода. Чтобы разобрать фразу, нажмите на первое слово, затем с зажатой Shift на последнее и выберите **Узнать перевод**. Для знакомых приложению конструкций есть готовые объяснения на русском.
 - **Заполнить пропуск** прячет выбранный фрагмент. Введите его по памяти и нажмите Enter. Подсказка укажет на первое несовпадение. **Показать ответ** позволяет сравнить ваш вариант с оригиналом. **В словарь** сохраняет фрагмент с контекстом, который появится после открытия ответа при повторении.
@@ -46,7 +43,7 @@ Copy and edit actions are in **…**. The source is always visible. Select a wor
 
 - **Проще** снижает сложность только этой реплики. Новые слова в перефразировке выделены. Можно прослушать обе строки. В заданиях на стиль используйте **Свой вариант**, чтобы сравнить свою формулировку с двумя образцами.
 - **Мини-урок** в «Разборе» предлагает до трёх заданий из истории, словаря и прошлых ошибок. Пока есть другие задания, открытая реплика и её слова пропускаются. Для единственной реплики доступны ситуации и пропуски. Например, после *Can you help me?* выберите, как попросить друга помочь с тяжёлой сумкой. Перевод и заметки скрыты, объяснение появляется после ответа. На C2 можно сравнить официальную и разговорную формулировки. Интервалы после верных ответов составляют 1, 3, 7 и 14 дней. Ошибка возвращает слово в очередь. В словаре отметьте **Помню** или **Ещё раз**.
-- Нажмите **Начать перевод**. Автопоиск ждёт субтитры на основном экране. Если раньше вы сохраняли рамку, нажмите **Найти автоматически**. Чтобы выбрать область самостоятельно, нажмите **Указать вручную**.
+- Нажмите **Выбрать область субтитров** и наведите рамку на английскую реплику. Для сохранённой области используйте **Начать перевод**.
 - В выборе области подождите появления образца текста. **Пробел** закрепляет рамку, **Ctrl + выделение** оставляет её для доработки. Стрелки перемещают её, колесо меняет высоту, **Shift + колесо** — ширину. **M** переносит перекрывающее окно в свободное место, если оно есть. **Enter** подтверждает.
 
 При первом запуске **1.0** переносит настройки, словарь и локальные предпочтения из профиля прежней версии в пустую папку `data`. Для переноса приложения закройте его и скопируйте всю папку. Для обновления сохраните свою `data`. В ней есть личные данные, включая локальное хранилище и прогресс, поэтому не отправляйте её другим людям.
@@ -94,7 +91,7 @@ npm start
 
 ### Translation and speech
 
-Run `node test/integration/local-translation.js` after preparing the reader to try four pairs of scenes locally. EN → RU rules and model prompts can use up to ten preceding lines from the same scene locally. In Auto mode the default network provider receives the current line. Explicit lookup can also send the selected term and a generated English definition when RU is enabled. To opt in to sending recent context to DeepL, provide both `STO_USE_DEEPL=1` and `DEEPL_AUTH_KEY` in the launch environment. Keep secrets outside the release folder. No provider key is bundled. See [scope and checks](docs/translation-and-pronunciation.md).
+Run `node test/integration/local-translation.js` after preparing the reader to try four pairs of scenes locally. EN → RU rules and model prompts can use up to two preceding lines from the same scene locally. In Auto mode the default network provider receives the current line. Explicit lookup can also send the selected term and a generated English definition when RU is enabled. To opt in to sending recent context to DeepL, provide both `STO_USE_DEEPL=1` and `DEEPL_AUTH_KEY` in the launch environment. Keep secrets outside the release folder. No provider key is bundled. See [scope and checks](docs/translation-and-pronunciation.md).
 
 For local development run `pwsh -NoProfile -File scripts/prepare-voice.ps1` once. The build downloads and verifies these assets automatically. `node test/integration/voice-smoke.js` exercises both accents locally. `node test/integration/translation-benchmark.js` sends the artificial benchmark phrases to the translation provider.
 

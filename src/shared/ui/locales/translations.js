@@ -6,13 +6,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function() {
   return {
   "ru": {
-    "search.title": "Автопоиск субтитров",
-    "search.hint": "Нажмите «Начать перевод» и включите английские субтитры в игре или видео на основном экране.",
-    "search.wait": "Жду английские субтитры на основном экране. Если они уже видны, можно указать область вручную.",
-    "search.manual": "Указать вручную",
-    "search.auto": "Найти автоматически",
     "subtitle.provider": "Субтитры EN → RU",
-    "study.personal": "Учитывать повторения при адаптации английского и подчёркивать изучаемые слова в разборе",
     "model.download": "Скачать",
     "model.resume": "Продолжить",
     "model.pause": "Пауза",
@@ -229,13 +223,7 @@
     "translation.language.hint": "При смене языка интерфейса меняется и язык перевода. Английский показывает исходный текст."
   },
   "zh": {
-    "search.title": "自动查找字幕",
-    "search.hint": "开始翻译后，在主屏幕的游戏或视频中开启英文字幕。",
-    "search.wait": "正在等待英文字幕。如果已经显示，可以手动选择区域。",
-    "search.manual": "手动选择",
-    "search.auto": "自动查找",
     "subtitle.provider": "英译俄字幕",
-    "study.personal": "根据复习进度改写英语并为正在学习的词加下划线",
     "model.download": "下载",
     "model.resume": "继续",
     "model.pause": "暂停",
@@ -452,13 +440,7 @@
     "translation.language.hint": "更改界面语言也会更改翻译语言。选择英语将显示原文。"
   },
   "hi": {
-    "search.title": "स्वचालित उपशीर्षक खोज",
-    "search.hint": "अनुवाद शुरू करें और मुख्य स्क्रीन पर गेम या वीडियो में अंग्रेज़ी उपशीर्षक चालू करें।",
-    "search.wait": "अंग्रेज़ी उपशीर्षक की प्रतीक्षा है। यदि वे दिख रहे हैं तो क्षेत्र स्वयं चुनें।",
-    "search.manual": "स्वयं चुनें",
-    "search.auto": "अपने आप खोजें",
     "subtitle.provider": "EN → RU उपशीर्षक",
-    "study.personal": "अभ्यास के अनुसार अंग्रेज़ी बदलें और जो शब्द सीख रहा हूँ उन्हें रेखांकित करें",
     "model.download": "डाउनलोड करें",
     "model.resume": "जारी रखें",
     "model.pause": "रोकें",
@@ -675,13 +657,7 @@
     "translation.language.hint": "इंटरफ़ेस की भाषा बदलने से अनुवाद की भाषा भी बदलती है। अंग्रेज़ी चुनने पर मूल पाठ दिखता है।"
   },
   "es": {
-    "search.title": "Detección de subtítulos",
-    "search.hint": "Inicia la traducción y activa los subtítulos en inglés del juego o vídeo en la pantalla principal.",
-    "search.wait": "Esperando subtítulos en inglés. Si ya están visibles, puedes seleccionar el área manualmente.",
-    "search.manual": "Elegir área",
-    "search.auto": "Buscar automáticamente",
     "subtitle.provider": "Subtítulos EN → RU",
-    "study.personal": "Adaptar el inglés a mis repasos y subrayar las palabras que estoy aprendiendo",
     "model.download": "Descargar",
     "model.resume": "Reanudar",
     "model.pause": "Pausar",

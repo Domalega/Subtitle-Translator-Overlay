@@ -1,12 +1,6 @@
 (function(root,factory) { const messages=factory(); if(typeof module==='object'&&module.exports) module.exports=messages; if(root) root.EnglishMessages=messages; })(typeof globalThis!=='undefined'?globalThis:this,function() {
 return {
-  "search.title": "Automatic subtitles",
-  "search.hint": "Start translation and play a video or game with English subtitles on your main screen.",
-  "search.wait": "Waiting for English subtitles. If they’re already visible, try selecting the area manually.",
-  "search.manual": "Select manually",
-  "search.auto": "Find automatically",
   "subtitle.provider": "EN → RU subtitles",
-  "study.personal": "Use review progress for English rewrites and underline words I’m learning",
   "model.download": "Download",
   "model.resume": "Resume",
   "model.pause": "Pause",

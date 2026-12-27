@@ -23,7 +23,7 @@ contextBridge.exposeInMainWorld('overlayApi', {
   explainTerm: input => ipcRenderer.invoke('explain-term', input),
   openCambridge: term => ipcRenderer.invoke('open-cambridge', term),
   speakEnglish: input => ipcRenderer.invoke('speak-english', input),
-  adaptEnglish: (text, level, hints) => ipcRenderer.invoke('adapt-english', text, level, hints),
+  adaptEnglish: (text, level) => ipcRenderer.invoke('adapt-english', text, level),
   dialogueReading: (source, variant, russian) => ipcRenderer.invoke('dialogue-reading', source, variant, russian),
   translateCurrent: text => ipcRenderer.invoke('translate-current', text),
   translateText: (text, sourceLanguage, targetLanguage, scope) => ipcRenderer.invoke('translate-text', text, sourceLanguage, targetLanguage, scope),
@@ -35,7 +35,7 @@ contextBridge.exposeInMainWorld('overlayApi', {
   dictionaryDelete: (id) => ipcRenderer.invoke('dictionary-delete', id),
   getContextSentences: (word, targetLanguage) => ipcRenderer.invoke('get-context-sentences', word, targetLanguage),
   exportDictionary: (entries, format) => ipcRenderer.invoke('export-dictionary', entries, format),
-  setContinuousOcr: (running, search) => ipcRenderer.invoke('set-continuous-ocr', running === true, search === true),
+  setContinuousOcr: running => ipcRenderer.invoke('set-continuous-ocr', running === true),
   captureScreenSubtitleFrame: (captureMode) => ipcRenderer.invoke('capture-screen-subtitle-frame', captureMode === 'manual' ? 'manual' : 'automatic'),
   recognizeScreenSubtitleFrame: frame => ipcRenderer.invoke('recognize-screen-subtitle-frame', {
     id: Number(frame?.id), generation: Number(frame?.generation), areaRevision: Number(frame?.areaRevision)

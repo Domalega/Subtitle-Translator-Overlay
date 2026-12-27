@@ -82,7 +82,7 @@
             ipa:ipa[senseId] || ipa[lemma],cue};
         });
         let chosen = null;
-        for (const line of [plain,...history.slice(-10).reverse()]) {
+        for (const line of [plain,...history.slice(-2).reverse()]) {
           const hits = choices.filter(c=>c.cue.test(line.toLowerCase()));
           if (hits.length) { if (hits.length === 1) chosen = hits[0]; break; }
           if (['read','record','right'].includes(lemma)) break;

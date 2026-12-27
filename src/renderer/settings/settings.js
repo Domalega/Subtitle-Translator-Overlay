@@ -91,21 +91,10 @@ window.overlayApi.onModelProgress(renderModel);
 requestModel('status');
 
 
-const personalLabel = document.createElement('label');
-personalLabel.className = 'check';
-const personalToggle = document.createElement('input');
-personalToggle.type = 'checkbox';
-personalToggle.id = 'personalizeEnglish';
-const personalText = document.createElement('span');
-personalText.dataset.i18n = 'study.personal';
-personalText.textContent = window.I18n.t('study.personal');
-personalLabel.append(personalToggle,personalText);
-$('deleteConfirmToggle').closest('label').before(personalLabel);
-
 let savedSettings = {}, uiSettingSaveQueue = Promise.resolve();
 const numericKeys = ['fontScale','contextCount','nearSourceFontSize','nearSourceVerticalOffset','nearSourceMaxWidth','nearSourceMaxLines'];
-const checkboxKeys = ['personalizeEnglish','deleteConfirm','developerMode'];
-const controls = { personalizeEnglish:'personalizeEnglish', subtitleTranslation:'subtitleTranslation', targetLanguage:'targetLanguageSelect', locale:'localeSelect', theme:'themeSelect', font:'fontSelect', fontScale:'fontScale', displayMode:'displayMode', nearSourcePlacement:'nearSourcePlacement', nearSourceFontSize:'nearSourceFontSize', nearSourceVerticalOffset:'nearSourceVerticalOffset', nearSourceMaxWidth:'nearSourceMaxWidth', nearSourceMaxLines:'nearSourceMaxLines', nearSourceBackgroundOpacity:'nearSourceBackgroundOpacity', deleteConfirm:'deleteConfirmToggle', developerMode:'developerModeToggle', contextCount:'contextCountSelect' };
+const checkboxKeys = ['deleteConfirm','developerMode'];
+const controls = { subtitleTranslation:'subtitleTranslation', targetLanguage:'targetLanguageSelect', locale:'localeSelect', theme:'themeSelect', font:'fontSelect', fontScale:'fontScale', displayMode:'displayMode', nearSourcePlacement:'nearSourcePlacement', nearSourceFontSize:'nearSourceFontSize', nearSourceVerticalOffset:'nearSourceVerticalOffset', nearSourceMaxWidth:'nearSourceMaxWidth', nearSourceMaxLines:'nearSourceMaxLines', nearSourceBackgroundOpacity:'nearSourceBackgroundOpacity', deleteConfirm:'deleteConfirmToggle', developerMode:'developerModeToggle', contextCount:'contextCountSelect' };
 function setStatus(message, error=false) { statusElement.textContent=message; statusElement.hidden=!message; statusElement.classList.toggle('notice',error); }
 function applySettings(settings) {
   savedSettings={...settings};

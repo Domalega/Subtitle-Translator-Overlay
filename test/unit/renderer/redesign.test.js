@@ -29,11 +29,11 @@ test('one primary action at each stage, with result tools only when relevant', a
   const byId = id => h.document.getElementById(id);
   const available = () => [...h.document.querySelectorAll('.toolbar button:not([hidden])')].map(button => button.id);
   const primary = () => [...h.document.querySelectorAll('.toolbar .primary:not([hidden])')].map(button => button.id);
-  assert.deepEqual(available(), ['playPause', 'selectOcrArea']);
-  assert.equal(byId('playPause').textContent, 'Start translation');
+  assert.deepEqual(available(), ['playPause', 'captureTranslate']);
+  assert.equal(byId('playPause').textContent, 'Choose subtitle area');
   assert.equal(h.document.querySelector('.results').hidden, true);
   assert.equal(byId('ocrOnce').hidden, true);
-  click(h, 'selectOcrArea');
+  click(h, 'playPause');
   assert.ok(h.calls.some(([name]) => name === 'selectOcrArea'));
   h.events.onOcrAreaChanged({ width: 400, height: 80 });
   assert.equal(byId('playPause').textContent, 'Start translation');

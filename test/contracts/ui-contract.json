@@ -120,7 +120,6 @@
       "../../shared/ocr/screen-ocr-coordinator.js",
       "../../shared/translation-cache.js",
       "../../shared/word-senses.js",
-      "../../shared/learner-vocabulary.js",
       "../../shared/english-lesson.js",
       "scene-review.js",
       "lesson.js",

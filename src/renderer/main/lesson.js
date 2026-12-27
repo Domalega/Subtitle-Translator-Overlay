@@ -10,21 +10,6 @@ window.createLessonPanel = function createLessonPanel(storage, api, refreshOverl
   const recent = [];
   let pages = [], index = 0, lesson, selection, revision = 0;
   const readings = new Map();
-  let vocabulary = new window.LearnerVocabulary();
-  let personalized = false, profileRevision = 0;
-  async function setPersonalization(enabled,force=false) {
-    if (enabled === personalized && !force) return;
-    personalized = enabled;
-    const id = ++profileRevision;
-    const cards = enabled ? await api.studyCards().catch(()=>[]) : [];
-    if (id !== profileRevision) return;
-    vocabulary = new window.LearnerVocabulary(Array.isArray(cards) ? cards : []);
-    readings.clear();
-    requested = '';
-    updateReading();
-    if (!panel.hidden) markVocabulary();
-  }
-  api.onDictionaryChanged(()=>{ if (personalized) setPersonalization(true,true); });
   let requested = '', activeReading = '', requestId = 0, modelHintLine = '';
   let current = null, override = '', historyRequest = 0;
   const review = window.createSceneReview(api, () => ({
@@ -135,9 +120,7 @@ window.createLessonPanel = function createLessonPanel(storage, api, refreshOverl
       if (!parsed.curated && level !== 'Native' && parsed.words.length >= 2) {
         picker.setAttribute('aria-busy', 'true');
         picker.title = 'Готовлю вариант на английском…';
-        const history = panel.hidden ? recent.filter(p=>p.scene===scene && p.english!==text).slice(-10).map(p=>p.english) : lesson.history;
-        const hints = personalized ? vocabulary.match(text,parsed.words,window.WordSenses.find(text,history)) : [];
-        api.adaptEnglish(text, level, hints.slice(0,8)).catch(() => ({ unavailable: true, failed: true })).then(value => {
+        api.adaptEnglish(text, level).catch(() => ({ unavailable: true, failed: true })).then(value => {
           if (id !== requestId) return;
           picker.setAttribute('aria-busy', 'false');
           picker.removeAttribute('title');
@@ -226,7 +209,7 @@ window.createLessonPanel = function createLessonPanel(storage, api, refreshOverl
     voice.stop();
     const page = pages[index];
     lesson = analyze(page.english, picker.value);
-    lesson.history = pages.slice(0,index).filter(p=>p.scene === page.scene).slice(-10).map(p=>p.english);
+    lesson.history = pages.slice(0,index).filter(p=>p.scene === page.scene).slice(-2).map(p=>p.english);
     lesson.entries = window.WordSenses.find(lesson.source,lesson.history);
     const contextHit = lesson.entries.find(hit => hit.start === lesson.focus?.start && hit.end === lesson.focus?.end);
     if (contextHit) lesson.focus = contextHit;
@@ -266,22 +249,6 @@ window.createLessonPanel = function createLessonPanel(storage, api, refreshOverl
       .catch(() => { el('lessonNote').textContent = 'Прогресс не сохранён. Проверьте доступ к папке data.'; });
   }
 
-  function markVocabulary() {
-    if (!lesson) return;
-    const matches = vocabulary.match(lesson.source,lesson.words,lesson.entries);
-    for (const button of source.querySelectorAll('button[data-offset]')) {
-      const start = Number(button.dataset.offset);
-      const match = matches.find(item=>start>=item.start && start<item.end);
-      if (match) {
-        button.dataset.study = match.state;
-        button.title = match.state === 'known' ? 'Знакомое · два успешных повторения или больше' : 'Изучаю';
-      } else {
-        delete button.dataset.study;
-        button.removeAttribute('title');
-      }
-    }
-  }
-
   function showSource() {
     source.replaceChildren();
     let offset = 0;
@@ -304,7 +271,6 @@ window.createLessonPanel = function createLessonPanel(storage, api, refreshOverl
       offset = word.end;
     }
     source.append(lesson.source.slice(offset));
-    markVocabulary();
     el('lessonVariant').hidden = !lesson.alternative;
     el('lessonNotes').hidden = false;
     el('recall').hidden = true;
@@ -522,7 +488,7 @@ window.createLessonPanel = function createLessonPanel(storage, api, refreshOverl
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && !panel.hidden) close();
   });
-  return { setPersonalization, resetScene:()=>{ scene++; }, update, remember, overlayText, translationEnabled: () => opener.hidden || toggle.checked, dialogueReading: () => api.dialogueReading(
+  return { resetScene:()=>{ scene++; }, update, remember, overlayText, translationEnabled: () => opener.hidden || toggle.checked, dialogueReading: () => api.dialogueReading(
     current?.english || '', activeReading, opener.hidden || toggle.checked
   ) };
 };
